@@ -44,8 +44,26 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(self.bot_approve(first.json()["request_id"]).status_code, 200)
         self.assertEqual(self.create().status_code, 409)
 
-    def test_login_requires_registered_phone(self):
-        self.assertEqual(self.create(mode="login").status_code, 404)
+    def test_first_login_links_existing_local_account_to_telegram(self):
+        first_login = self.create(mode="login")
+        self.assertEqual(first_login.status_code, 200)
+        request_id = first_login.json()["request_id"]
+        bot_request = self.client.get(
+            f"/internal/auth/requests/{request_id}",
+            headers={"X-Bot-Secret": main.BOT_SECRET},
+        )
+        self.assertEqual(bot_request.status_code, 200)
+        self.assertEqual(bot_request.json()["mode"], "register")
+        self.assertEqual(self.bot_approve(request_id).status_code, 200)
+
+        next_login = self.create(mode="login")
+        self.assertEqual(next_login.status_code, 200)
+        next_request = self.client.get(
+            f"/internal/auth/requests/{next_login.json()['request_id']}",
+            headers={"X-Bot-Secret": main.BOT_SECRET},
+        )
+        self.assertEqual(next_request.json()["mode"], "login")
+        self.assertEqual(next_request.json()["known_telegram_user_id"], 123)
 
     def test_registration_rejects_forwarded_contact(self):
         request_id = self.create().json()["request_id"]
