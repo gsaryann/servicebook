@@ -6,7 +6,7 @@ Replace the Android-generated four-digit Telegram demo code with a server-verifi
 ## Goals
 - Android creates a short-lived authentication request through a local FastAPI API.
 - The app opens the Telegram bot using an opaque, unguessable request ID.
-- On first registration, the bot asks the user to share their own Telegram contact; the server verifies both the sender Telegram ID and the contact's user ID/phone.
+- On first registration or the first login of an existing local-only account, the bot asks the user to share their own Telegram contact; the server verifies the sender Telegram ID and contact user ID/phone, then binds the Telegram ID to that phone.
 - On later login, the bot shows Approve and Reject inline buttons; the server checks that the sender Telegram ID is already bound to the requested phone.
 - The Android app polls the API and completes login only after the server returns a valid one-time result.
 - Requests expire after five minutes and cannot be approved/rejected twice.
@@ -34,7 +34,7 @@ Replace the Android-generated four-digit Telegram demo code with a server-verifi
 - Request state is stored in SQLite, with a five-minute expiry and atomic pending-to-final transition.
 - The bot authenticates to internal endpoints with a random secret of at least 32 characters and constant-time comparison.
 - Registration requires a Telegram contact whose user_id equals the sender and whose normalized phone equals the requested phone.
-- Login requires the Telegram sender ID to match the account binding.
+- After the initial contact-link step, login requires the Telegram sender ID to match the account binding.
 - Status polling is read-only and repeatable; an approved request remains visibly approved until its expiry. The demo does not issue a bearer API session because vehicle and service data remain local to Android.
 - Local demo HTTP is limited to a trusted private Wi-Fi network; it is not production transport security.
 
