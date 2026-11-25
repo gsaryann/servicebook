@@ -43,7 +43,7 @@
 - Produces: POST /auth/requests -> {request_id, bot_url, expires_in}; GET /auth/requests/{request_id} -> pending|approved|rejected|expired; internal bot endpoints protected by X-Bot-Secret.
 
 - [ ] **Step 1: Write failing API tests** for duplicate registration, unknown login, own-contact requirement, phone mismatch, Telegram ID mismatch, approval/rejection only once, expiry, and repeat polling of approved status.
-- [ ] **Step 2: Run `python -m unittest discover -s server/tests -v`** and confirm the new tests fail for the intended missing/incorrect behavior.
+- [ ] **Step 2: Run `(cd server && python -m unittest discover -s tests -v)`** and confirm the new tests fail for the intended missing/incorrect behavior.
 - [ ] **Step 3: Implement the API state machine** with an injectable test database path, atomic state transitions, expiry checks, and repeatable read-only status polling. Remove the in-memory one-shot token cache; the API returns only the final approval state because app data remains local.
 - [ ] **Step 4: Run `python -m unittest discover -s server/tests -v`** and confirm all API tests pass.
 - [ ] **Step 5: Commit** as `fix(auth): make local approval state transitions safe`.
@@ -62,7 +62,7 @@
 - Produces: `/start sb_<request_id>` handling, contact verification for first registration, inline Approve/Reject callbacks for login, and authenticated internal API calls.
 
 - [ ] **Step 1: Write failing bot tests** for parsing the deep link, requiring the sender's own contact, refusing a contact from another user, showing approval controls for a known login, and rejecting callback attempts from the wrong Telegram ID.
-- [ ] **Step 2: Run `python -m unittest discover -s bot/tests -v`** and confirm the expected failures.
+- [ ] **Step 2: Run `(cd bot && python -m unittest discover -s tests -v)`** and confirm the expected failures.
 - [ ] **Step 3: Implement a small testable bot handler layer**; load bot/.env with python-dotenv; call only the local API for request lookup/approval/rejection; handle Telegram message and callback_query updates; never log OTPs, phone numbers, tokens, or full exception URLs.
 - [ ] **Step 4: Add bot dependencies and a Windows launcher** that changes to the bot directory and starts the polling process.
 - [ ] **Step 5: Run `python -m unittest discover -s bot/tests -v`** and confirm all bot tests pass.
@@ -77,7 +77,7 @@
 - Modify: app/src/main/java/com/servicebook/MainActivity.kt
 - Modify: app/src/main/java/com/servicebook/data/ServiceBookRepository.kt
 - Modify: app/build.gradle.kts
-- Modify: app/src/main/AndroidManifest.xml
+- Create: app/src/debug/AndroidManifest.xml
 
 **Interfaces:**
 - AuthApiClient.createRequest(baseUrl, phone, mode) returns requestId, botUrl, expiresIn.
@@ -87,7 +87,7 @@
 - [ ] **Step 1: Write failing AuthApiClient tests** using a local JVM HTTP test server for request JSON, response parsing, URL encoding, non-success HTTP status, and malformed JSON.
 - [ ] **Step 2: Run the targeted Gradle unit test** and confirm it fails because the client is not implemented.
 - [ ] **Step 3: Implement AuthApiClient** using HttpURLConnection on Dispatchers.IO, explicit connect/read timeouts, bounded response reads, and no credential logging.
-- [ ] **Step 4: Configure BuildConfig.AUTH_API_BASE_URL** from a Gradle property with an emulator default of http://10.0.2.2:8000; document how to set the PC LAN IP for a physical phone. Enable cleartext only for this demo build and document that it must be disabled for production.
+- [ ] **Step 4: Configure BuildConfig.AUTH_API_BASE_URL** from a root local.properties property servicebook.authApiUrl with an emulator default of http://10.0.2.2:8000; document how to set the PC LAN IP for a physical phone. Enable cleartext only for this demo build and document that it must be disabled for production.
 - [ ] **Step 5: Replace LoginScreen's locally generated OTP with a server request**; replace RegisterScreen's auth-code deep link with the same request flow; pass request ID and bot URL to TelegramAuthScreen.
 - [ ] **Step 6: Replace the four-digit input with approval status UI** that opens the returned bot URL, polls every 1.5 seconds, stops on approved/rejected/expired or a bounded timeout, and only invokes onSuccess after approved.
 - [ ] **Step 7: Preserve local account behavior**: registration completes local profile creation only after server approval; login loads the existing local account only after server approval; remove generateNewAuthCode/verifyAuthCode usage from the Telegram path.
