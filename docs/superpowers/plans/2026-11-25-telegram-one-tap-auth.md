@@ -44,7 +44,7 @@
 
 - [ ] **Step 1: Write failing API tests** for duplicate registration, unknown login, own-contact requirement, phone mismatch, Telegram ID mismatch, approval/rejection only once, expiry, and repeat polling of approved status.
 - [ ] **Step 2: Run `python -m unittest discover -s server/tests -v`** and confirm the new tests fail for the intended missing/incorrect behavior.
-- [ ] **Step 3: Implement the API state machine** with an injectable test database path, atomic state transitions, expiry checks, and an idempotent approved-result retrieval/acknowledgement contract. Remove the in-memory one-shot token loss bug.
+- [ ] **Step 3: Implement the API state machine** with an injectable test database path, atomic state transitions, expiry checks, and repeatable read-only status polling. Remove the in-memory one-shot token cache; the API returns only the final approval state because app data remains local.
 - [ ] **Step 4: Run `python -m unittest discover -s server/tests -v`** and confirm all API tests pass.
 - [ ] **Step 5: Commit** as `fix(auth): make local approval state transitions safe`.
 
