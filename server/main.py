@@ -1,43 +1,52 @@
-"""Local ServiceBook authentication API. Demo-ready; use HTTPS and a managed DB in production."""
+"""Local ServiceBook Telegram authentication API for classroom demonstrations."""
 from __future__ import annotations
 
-import hashlib
 import os
 import secrets
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Iterator, Literal
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
+
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "servicebook_auth.sqlite3")))
 BOT_SECRET = os.getenv("INTERNAL_BOT_SECRET", "").strip()
 REQUEST_TTL = max(60, min(int(os.getenv("AUTH_REQUEST_TTL_SECONDS", "300")), 900))
 
-app = FastAPI(title="ServiceBook Auth API", version="1.0.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # Local demo only. Restrict this before public deployment.
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "X-Bot-Secret"],
-)
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    if len(BOT_SECRET) < 32:
+        raise RuntimeError(
+            "Set INTERNAL_BOT_SECRET to a random value of at least 32 characters in server/.env"
+        )
+    init_db()
+    yield
+
+
+app = FastAPI(title="ServiceBook Auth API", version="1.1.0", lifespan=lifespan)
 
 
 @contextmanager
-def db():
+def db() -> Iterator[sqlite3.Connection]:
+    """Open a short-lived SQLite connection and commit only successful operations."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     try:
+        conn.execute("PRAGMA foreign_keys = ON")
         yield conn
+    except Exception:
+        conn.rollback()
+        raise
+    else:
         conn.commit()
     finally:
         conn.close()
@@ -45,32 +54,27 @@ def db():
 
 def init_db() -> None:
     with db() as conn:
-        conn.executescript("""
-        PRAGMA journal_mode=WAL;
-        CREATE TABLE IF NOT EXISTS users (
-            phone TEXT PRIMARY KEY,
-            telegram_user_id INTEGER NOT NULL UNIQUE,
-            created_at INTEGER NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS auth_requests (
-            request_id TEXT PRIMARY KEY,
-            phone TEXT NOT NULL,
-            mode TEXT NOT NULL CHECK(mode IN ('register','login')),
-            status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','expired')),
-            created_at INTEGER NOT NULL,
-            expires_at INTEGER NOT NULL,
-            telegram_user_id INTEGER,
-            session_hash TEXT
-        );
-        CREATE INDEX IF NOT EXISTS idx_auth_requests_expiry ON auth_requests(expires_at);
-        """)
-
-
-@app.on_event("startup")
-def startup() -> None:
-    if not BOT_SECRET or len(BOT_SECRET) < 32:
-        raise RuntimeError("Set INTERNAL_BOT_SECRET to a random value of at least 32 characters in server/.env")
-    init_db()
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                phone TEXT PRIMARY KEY,
+                telegram_user_id INTEGER NOT NULL UNIQUE,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS auth_requests (
+                request_id TEXT PRIMARY KEY,
+                phone TEXT NOT NULL,
+                mode TEXT NOT NULL CHECK(mode IN ('register', 'login')),
+                status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'rejected', 'expired')),
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                telegram_user_id INTEGER
+            );
+            CREATE INDEX IF NOT EXISTS idx_auth_requests_expiry
+                ON auth_requests(status, expires_at);
+            """
+        )
 
 
 def normalize_phone(value: str) -> str:
@@ -99,34 +103,53 @@ class AuthRequestOut(BaseModel):
 
 
 class BotApprove(BaseModel):
-    request_id: str
+    request_id: str = Field(min_length=20, max_length=64)
     telegram_user_id: int
     contact_user_id: int | None = None
     contact_phone: str | None = None
     decision: Literal["approve", "reject"] = "approve"
 
 
+class BotReject(BaseModel):
+    request_id: str = Field(min_length=20, max_length=64)
+
+
 @app.get("/health")
-def health():
+def health() -> dict[str, str]:
     return {"status": "ok", "service": "servicebook-auth"}
 
 
 @app.post("/auth/requests", response_model=AuthRequestOut)
-def create_auth_request(payload: CreateAuthRequest):
+def create_auth_request(payload: CreateAuthRequest) -> AuthRequestOut:
     phone = normalize_phone(payload.phone)
     now = int(time.time())
     request_id = secrets.token_urlsafe(24)
+
     with db() as conn:
-        conn.execute("UPDATE auth_requests SET status='expired' WHERE status='pending' AND expires_at < ?", (now,))
-        user = conn.execute("SELECT telegram_user_id FROM users WHERE phone=?", (phone,)).fetchone()
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "UPDATE auth_requests SET status='expired' "
+            "WHERE status='pending' AND expires_at <= ?",
+            (now,),
+        )
+        user = conn.execute(
+            "SELECT telegram_user_id FROM users WHERE phone = ?", (phone,)
+        ).fetchone()
+
         if payload.mode == "register" and user:
             raise HTTPException(status_code=409, detail="Этот номер уже зарегистрирован. Выберите вход.")
         if payload.mode == "login" and not user:
             raise HTTPException(status_code=404, detail="Аккаунт с таким номером не найден.")
+
         conn.execute(
-            "INSERT INTO auth_requests(request_id,phone,mode,status,created_at,expires_at) VALUES(?,?,?,'pending',?,?)",
+            """
+            INSERT INTO auth_requests
+                (request_id, phone, mode, status, created_at, expires_at)
+            VALUES (?, ?, ?, 'pending', ?, ?)
+            """,
             (request_id, phone, payload.mode, now, now + REQUEST_TTL),
         )
+
     return AuthRequestOut(
         request_id=request_id,
         bot_url=f"https://t.me/authservicebookbot?start=sb_{request_id}",
@@ -135,42 +158,54 @@ def create_auth_request(payload: CreateAuthRequest):
 
 
 @app.get("/auth/requests/{request_id}")
-def get_auth_status(request_id: str):
+def get_auth_status(request_id: str) -> dict[str, str]:
     with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT status,expires_at,session_hash FROM auth_requests WHERE request_id=?",
+            "SELECT status, expires_at FROM auth_requests WHERE request_id = ?",
             (request_id,),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Запрос не найден")
-        if row["status"] == "pending" and row["expires_at"] < int(time.time()):
-            conn.execute("UPDATE auth_requests SET status='expired' WHERE request_id=?", (request_id,))
-            return {"status": "expired"}
-        if row["status"] == "approved":
-            # Demo session is an opaque bearer token; hash is never returned from DB.
-            # Token is returned exactly once from the in-memory completion cache below.
-            token = COMPLETED_TOKENS.pop(request_id, None)
-            if token:
-                return {"status": "approved", "access_token": token}
-            return {"status": "approved", "access_token": None}
-        return {"status": row["status"]}
 
+        status = row["status"]
+        if status == "pending" and row["expires_at"] <= int(time.time()):
+            conn.execute(
+                "UPDATE auth_requests SET status='expired' "
+                "WHERE request_id=? AND status='pending'",
+                (request_id,),
+            )
+            status = "expired"
 
-COMPLETED_TOKENS: dict[str, str] = {}
+    # Status polling is repeatable. This local demo keeps account data on Android
+    # and therefore does not issue a bearer API session.
+    return {"status": status}
 
 
 @app.get("/internal/auth/requests/{request_id}", dependencies=[Depends(require_bot)])
-def get_request_for_bot(request_id: str):
+def get_request_for_bot(request_id: str) -> dict[str, int | str | None]:
     with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT request_id,phone,mode,status,expires_at FROM auth_requests WHERE request_id=?",
+            """
+            SELECT request_id, phone, mode, status, expires_at
+            FROM auth_requests WHERE request_id = ?
+            """,
             (request_id,),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Запрос не найден")
-        if row["status"] != "pending" or row["expires_at"] < int(time.time()):
+        if row["status"] != "pending" or row["expires_at"] <= int(time.time()):
+            if row["status"] == "pending":
+                conn.execute(
+                    "UPDATE auth_requests SET status='expired' WHERE request_id=?",
+                    (request_id,),
+                )
             raise HTTPException(status_code=410, detail="Запрос истёк или уже обработан")
-        user = conn.execute("SELECT telegram_user_id FROM users WHERE phone=?", (row["phone"],)).fetchone()
+
+        user = conn.execute(
+            "SELECT telegram_user_id FROM users WHERE phone = ?", (row["phone"],)
+        ).fetchone()
         return {
             "request_id": row["request_id"],
             "phone": row["phone"],
@@ -181,59 +216,92 @@ def get_request_for_bot(request_id: str):
 
 
 @app.post("/internal/auth/approve", dependencies=[Depends(require_bot)])
-def approve_request(payload: BotApprove):
+def approve_request(payload: BotApprove) -> dict[str, str]:
     now = int(time.time())
     with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT phone,mode,status,expires_at FROM auth_requests WHERE request_id=?",
+            "SELECT phone, mode, status, expires_at FROM auth_requests WHERE request_id = ?",
             (payload.request_id,),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Запрос не найден")
-        if row["status"] != "pending" or row["expires_at"] < now:
-            conn.execute("UPDATE auth_requests SET status='expired' WHERE request_id=? AND status='pending'", (payload.request_id,))
+        if row["status"] != "pending" or row["expires_at"] <= now:
+            if row["status"] == "pending":
+                conn.execute(
+                    "UPDATE auth_requests SET status='expired' WHERE request_id=?",
+                    (payload.request_id,),
+                )
             raise HTTPException(status_code=410, detail="Запрос истёк или уже обработан")
+
         if payload.decision == "reject":
-            conn.execute("UPDATE auth_requests SET status='rejected' WHERE request_id=?", (payload.request_id,))
+            conn.execute(
+                "UPDATE auth_requests SET status='rejected' "
+                "WHERE request_id=? AND status='pending'",
+                (payload.request_id,),
+            )
             return {"status": "rejected"}
 
-        user = conn.execute("SELECT telegram_user_id FROM users WHERE phone=?", (row["phone"],)).fetchone()
+        user = conn.execute(
+            "SELECT telegram_user_id FROM users WHERE phone = ?", (row["phone"],)
+        ).fetchone()
+
         if row["mode"] == "register":
             if payload.contact_user_id != payload.telegram_user_id or not payload.contact_phone:
-                raise HTTPException(status_code=403, detail="Поделитесь собственным контактом Telegram")
+                raise HTTPException(
+                    status_code=403,
+                    detail="Поделитесь собственным контактом Telegram",
+                )
             if normalize_phone(payload.contact_phone) != row["phone"]:
-                raise HTTPException(status_code=403, detail="Номер Telegram не совпадает с номером регистрации")
+                raise HTTPException(
+                    status_code=403,
+                    detail="Номер Telegram не совпадает с номером регистрации",
+                )
             if user:
                 raise HTTPException(status_code=409, detail="Номер уже зарегистрирован")
             try:
                 conn.execute(
-                    "INSERT INTO users(phone,telegram_user_id,created_at) VALUES(?,?,?)",
+                    "INSERT INTO users(phone, telegram_user_id, created_at) VALUES (?, ?, ?)",
                     (row["phone"], payload.telegram_user_id, now),
                 )
             except sqlite3.IntegrityError:
-                raise HTTPException(status_code=409, detail="Этот Telegram-аккаунт уже привязан")
+                raise HTTPException(
+                    status_code=409,
+                    detail="Этот Telegram-аккаунт уже привязан к другому номеру",
+                )
         else:
             if not user or user["telegram_user_id"] != payload.telegram_user_id:
-                raise HTTPException(status_code=403, detail="Telegram-аккаунт не привязан к этому номеру")
+                raise HTTPException(
+                    status_code=403,
+                    detail="Telegram-аккаунт не привязан к этому номеру",
+                )
 
-        token = secrets.token_urlsafe(32)
-        token_hash = hashlib.sha256(token.encode()).hexdigest()
-        conn.execute(
-            "UPDATE auth_requests SET status='approved',telegram_user_id=?,session_hash=? WHERE request_id=?",
-            (payload.telegram_user_id, token_hash, payload.request_id),
-        )
-        COMPLETED_TOKENS[payload.request_id] = token
+        changed = conn.execute(
+            """
+            UPDATE auth_requests
+            SET status='approved', telegram_user_id=?
+            WHERE request_id=? AND status='pending' AND expires_at>?
+            """,
+            (payload.telegram_user_id, payload.request_id, now),
+        ).rowcount
+        if changed != 1:
+            raise HTTPException(status_code=410, detail="Запрос истёк или уже обработан")
+
     return {"status": "approved"}
 
 
 @app.post("/internal/auth/reject", dependencies=[Depends(require_bot)])
-def reject_request(payload: dict):
-    request_id = str(payload.get("request_id", ""))
+def reject_request(payload: BotReject) -> dict[str, str]:
+    now = int(time.time())
     with db() as conn:
-        result = conn.execute(
-            "UPDATE auth_requests SET status='rejected' WHERE request_id=? AND status='pending' AND expires_at>=?",
-            (request_id, int(time.time())),
-        )
-        if result.rowcount != 1:
-            raise HTTPException(status_code=404, detail="Активный запрос не найден")
+        conn.execute("BEGIN IMMEDIATE")
+        changed = conn.execute(
+            """
+            UPDATE auth_requests SET status='rejected'
+            WHERE request_id=? AND status='pending' AND expires_at>?
+            """,
+            (payload.request_id, now),
+        ).rowcount
+        if changed != 1:
+            raise HTTPException(status_code=410, detail="Запрос истёк или уже обработан")
     return {"status": "rejected"}
