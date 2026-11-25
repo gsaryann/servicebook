@@ -2,6 +2,7 @@ package com.servicebook.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +56,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.servicebook.BuildConfig
+import com.servicebook.data.AuthApiClient
+import com.servicebook.data.AuthRequestStatus
 import com.servicebook.data.ServiceBookRepository
 import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.PrimaryButton
@@ -71,15 +76,17 @@ import com.servicebook.ui.theme.TextTertiary
 import com.servicebook.util.DateVisualTransformation
 import com.servicebook.util.PhoneVisualTransformation
 import com.servicebook.util.ValidationUtils
+import kotlinx.coroutines.delay
 
 @Composable
 fun LoginScreen(
-    onTelegramClick: () -> Unit,
+    onTelegramClick: (String) -> Unit,
     onYandexClick: () -> Unit,
     onRegisterClick: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    isTelegramLoading: Boolean = false,
+    telegramError: String? = null
 ) {
-    val context = LocalContext.current
     var phoneDigits by remember { mutableStateOf("") }
     var phoneError by remember { mutableStateOf<String?>(null) }
 
@@ -133,27 +140,25 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             PrimaryButton(
-                text = "Получить код в Telegram",
+                text = if (isTelegramLoading) "Подключение к серверу..." else "Подтвердить вход в Telegram",
+                enabled = !isTelegramLoading,
                 onClick = {
                     if (phoneDigits.length != 10) {
                         phoneError = "Введите 10 цифр номера"
                     } else if (!ServiceBookRepository.isPhoneRegistered(phoneDigits)) {
                         phoneError = "Пользователь с таким номером не зарегистрирован. Нажмите «Зарегистрироваться» ниже."
                     } else {
-                        val authCode = ServiceBookRepository.generateNewAuthCode()
-                        try {
-                            val fullPhoneParam = "7$phoneDigits"
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/authservicebookbot?start=auth_${authCode}_$fullPhoneParam"))
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            // ignore
-                        }
-                        onTelegramClick()
+                        onTelegramClick("+7$phoneDigits")
                     }
                 }
             )
+            if (telegramError != null) {
+                Text(text = telegramError, color = RedDanger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            }
 
             Spacer(modifier = Modifier.height(20.dp))
+
+            Row(            Spacer(modifier = Modifier.height(20.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -209,7 +214,9 @@ fun RegisterScreen(
     onContinueTelegram: () -> Unit,
     onContinueYandex: () -> Unit,
     onRegistered: () -> Unit = {},
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    isTelegramLoading: Boolean = false,
+    telegramError: String? = null
 ) {
     val context = LocalContext.current
     val savedProfile by ServiceBookRepository.userProfile.collectAsState()
@@ -394,25 +401,22 @@ fun RegisterScreen(
                 )
             } else {
                 PrimaryButton(
-                    text = "Продолжить в Telegram",
-                    enabled = isFormValid,
+                    text = if (isTelegramLoading) "Подключение к серверу..." else "Продолжить в Telegram",
+                    enabled = isFormValid && !isTelegramLoading,
                     onClick = {
                         val fullPhone = "+7 (${phoneDigits.take(3)}) ${phoneDigits.drop(3).take(3)}-${phoneDigits.drop(6).take(2)}-${phoneDigits.drop(8)}"
                         val fullBirth = ValidationUtils.formatDigitsToDate(birthDateDigits)
                         ServiceBookRepository.prepareRegistration(firstName, lastName, fullBirth, fullPhone)
-                        val authCode = ServiceBookRepository.generateNewAuthCode()
-                        try {
-                            val fullPhoneParam = "7$phoneDigits"
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/authservicebookbot?start=auth_${authCode}_$fullPhoneParam"))
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            // ignore
-                        }
                         onContinueTelegram()
                     }
                 )
+                if (telegramError != null) {
+                    Text(text = telegramError, color = RedDanger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
+
+                SecondaryButton(                Spacer(modifier = Modifier.height(12.dp))
 
                 SecondaryButton(
                     text = "Заполнить через Яндекс ID",
@@ -436,226 +440,104 @@ fun RegisterScreen(
 @Composable
 fun TelegramAuthScreen(
     isRegistration: Boolean = false,
+    requestId: String,
+    botUrl: String,
+    phone: String,
+    expiresIn: Int,
+    onOpenBot: (String) -> Unit,
     onSuccess: () -> Unit,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
-    var code by remember { mutableStateOf("") }
-    var codeTextFieldValue by remember {
-        mutableStateOf(TextFieldValue("", TextRange.Zero))
+    var status by remember(requestId) { mutableStateOf(AuthRequestStatus.PENDING) }
+    var connectionError by remember(requestId) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(requestId) {
+        val deadline = SystemClock.elapsedRealtime() + expiresIn.coerceAtLeast(1) * 1_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            try {
+                val nextStatus = AuthApiClient.getStatus(BuildConfig.AUTH_API_BASE_URL, requestId)
+                status = nextStatus
+                connectionError = null
+                when (nextStatus) {
+                    AuthRequestStatus.APPROVED -> {
+                        if (isRegistration) ServiceBookRepository.completeRegistrationAndLogin()
+                        else ServiceBookRepository.completeLogin(phone)
+                        onSuccess()
+                        return@LaunchedEffect
+                    }
+                    AuthRequestStatus.REJECTED, AuthRequestStatus.EXPIRED -> return@LaunchedEffect
+                    AuthRequestStatus.PENDING -> delay(1_500)
+                }
+            } catch (error: Exception) {
+                connectionError = error.message ?: "Нет соединения с локальным сервером. Проверьте Wi-Fi и запущенный сервер."
+                delay(2_500)
+            }
+        }
+        if (status == AuthRequestStatus.PENDING) status = AuthRequestStatus.EXPIRED
     }
-    var isError by remember { mutableStateOf(false) }
+
+    val statusText = when (status) {
+        AuthRequestStatus.PENDING -> "Ожидаем подтверждение в Telegram..."
+        AuthRequestStatus.APPROVED -> "Вход подтверждён"
+        AuthRequestStatus.REJECTED -> "Вы отклонили запрос на вход"
+        AuthRequestStatus.EXPIRED -> "Время действия запроса истекло"
+    }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(BackgroundLight)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(bottom = 20.dp)
+        modifier = Modifier.fillMaxSize().background(BackgroundLight)
+            .statusBarsPadding().navigationBarsPadding().padding(bottom = 20.dp)
     ) {
         TopBarHeader(showBack = true, onBackClick = onBack)
-
         Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+            Text("Подтверждение входа", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Введите код",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
+                "Откройте Telegram и подтвердите запрос. После подтверждения приложение продолжит автоматически.",
+                fontSize = 15.sp, color = TextSecondary, lineHeight = 22.sp
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Введите 4-значный код подтверждения из Telegram-бота ServiceBook.",
-                fontSize = 15.sp,
-                color = TextSecondary,
-                lineHeight = 22.sp
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Action to launch real Telegram
+            Spacer(modifier = Modifier.height(24.dp))
             Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        val authCode = ServiceBookRepository.activeAuthCode.ifBlank { ServiceBookRepository.generateNewAuthCode() }
-                        try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/authservicebookbot?start=auth_$authCode"))
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            // ignore
-                        }
-                    },
+                modifier = Modifier.fillMaxWidth().clickable { onOpenBot(botUrl) },
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFE9F0F8))
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF2AABEE)),
+                        modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2AABEE)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Открыть бота в Telegram",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "Нажмите для перехода в диалог с ботом",
-                            fontSize = 12.sp,
-                            color = TextSecondary
-                        )
+                        Text("Открыть бота ServiceBook", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                        Text("Нажмите, чтобы перейти к запросу", fontSize = 12.sp, color = TextSecondary)
                     }
                 }
             }
-
             Spacer(modifier = Modifier.height(24.dp))
-
             Text(
-                text = "Код подтверждения",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    for (i in 0 until 4) {
-                        val isCurrentCell = i == code.length
-                        val isCellFilled = i < code.length
-                        val digit = code.getOrNull(i)?.toString() ?: ""
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(64.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(InputBackground)
-                                .border(
-                                    width = if (isError) 1.5.dp else if (isCurrentCell) 2.dp else 1.dp,
-                                    color = when {
-                                        isError -> RedDanger
-                                        isCurrentCell -> NavyPrimary
-                                        isCellFilled -> NavyPrimary.copy(alpha = 0.6f)
-                                        else -> BorderStroke
-                                    },
-                                    shape = RoundedCornerShape(16.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (digit.isNotEmpty()) {
-                                Text(
-                                    text = digit,
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isError) RedDanger else TextPrimary
-                                )
-                            } else if (isCurrentCell) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(16.dp)
-                                        .height(2.5.dp)
-                                        .background(NavyPrimary, RoundedCornerShape(2.dp))
-                                )
-                            } else {
-                                Text(
-                                    text = "—",
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = TextTertiary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                BasicTextField(
-                    value = codeTextFieldValue,
-                    onValueChange = { newTfv ->
-                        val digits = newTfv.text.filter { it.isDigit() }.take(4)
-                        code = digits
-                        codeTextFieldValue = TextFieldValue(digits, TextRange(digits.length))
-                        isError = false
-                    },
-                    cursorBrush = SolidColor(Color.Transparent),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    textStyle = TextStyle(color = Color.Transparent),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp)
-                )
-            }
-
-            if (isError) {
-                Text(
-                    text = "Неверный код! Введите 4 цифры из сообщения бота в Telegram.",
-                    color = RedDanger,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(top = 8.dp, start = 4.dp)
-                )
-            } else {
-                Text(
-                    text = "Введите 4-значный код из сообщения бота",
-                    color = TextTertiary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 8.dp, start = 4.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            PrimaryButton(
-                text = "Подтвердить",
-                enabled = code.length == 4,
-                onClick = {
-                    if (ServiceBookRepository.verifyAuthCode(code)) {
-                        isError = false
-                        if (isRegistration) {
-                            ServiceBookRepository.completeRegistrationAndLogin()
-                        } else {
-                            ServiceBookRepository.completeLogin(ServiceBookRepository.userProfile.value.phone)
-                        }
-                        onSuccess()
-                    } else {
-                        isError = true
-                    }
+                statusText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                color = when (status) {
+                    AuthRequestStatus.APPROVED -> NavyPrimary
+                    AuthRequestStatus.REJECTED, AuthRequestStatus.EXPIRED -> RedDanger
+                    AuthRequestStatus.PENDING -> TextPrimary
                 }
             )
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            Text(
-                text = "Код действует 5 минут.\nЕсли вы не получили код, нажмите «Открыть бота в Telegram» выше.",
-                fontSize = 12.sp,
-                color = TextTertiary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (connectionError != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(connectionError!!, color = RedDanger, fontSize = 13.sp)
+            }
+            Spacer(modifier = Modifier.height(18.dp))
+            if (status == AuthRequestStatus.PENDING) {
+                Text(
+                    "Запрос действует ${expiresIn / 60} мин. Не закрывайте это окно до завершения проверки.",
+                    fontSize = 12.sp, color = TextTertiary, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else if (status == AuthRequestStatus.REJECTED || status == AuthRequestStatus.EXPIRED) {
+                SecondaryButton(text = "Вернуться назад", onClick = onBack)
+            }
         }
     }
 }
