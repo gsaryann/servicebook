@@ -460,7 +460,11 @@ fun TelegramAuthScreen(
                         }
                         return@LaunchedEffect
                     }
-                    AuthRequestStatus.REJECTED, AuthRequestStatus.EXPIRED -> return@LaunchedEffect
+                    AuthRequestStatus.REJECTED, AuthRequestStatus.EXPIRED -> {
+                        ServiceBookRepository.clearPendingAuth()
+                        ServiceBookRepository.clearAuthAttemptToken()
+                        return@LaunchedEffect
+                    }
                     AuthRequestStatus.PENDING -> delay(1_500)
                 }
             } catch (error: Exception) {
@@ -468,7 +472,11 @@ fun TelegramAuthScreen(
                 delay(2_500)
             }
         }
-        if (status == AuthRequestStatus.PENDING) status = AuthRequestStatus.EXPIRED
+        if (status == AuthRequestStatus.PENDING) {
+            status = AuthRequestStatus.EXPIRED
+            ServiceBookRepository.clearPendingAuth()
+            ServiceBookRepository.clearAuthAttemptToken()
+        }
     }
 
     val statusText = when (status) {

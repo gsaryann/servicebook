@@ -30,6 +30,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.servicebook.data.AuthApiClient
 import com.servicebook.data.AuthRequest
+import com.servicebook.data.PendingAuthSession
 import com.servicebook.data.ServiceBookRepository
 import com.servicebook.ui.components.AppBottomNavigation
 import com.servicebook.ui.navigation.BottomTab
@@ -105,18 +106,16 @@ fun ServiceBookApp(
     var tempPrice by remember { mutableIntStateOf(4650) }
     var tempNote by remember { mutableStateOf("Масло Mobil 5W-40, 3,5 л") }
     var historyDeletedToast by remember { mutableStateOf<String?>(null) }
-    var isNewUserRegistration by remember { mutableStateOf(false) }
-    var yandexAuthSource by remember { mutableStateOf("login") }
-    val initialPendingSession = remember { ServiceBookRepository.getPendingAuth() }
-    var pendingAuthRequest by remember {
-        mutableStateOf(
-            initialPendingSession?.let {
-                val remainingSeconds = ((it.deadlineMs - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(1)
-                AuthRequest(it.requestId, it.botUrl, remainingSeconds)
-            }
+    val initialState = remember {
+        resolveInitialAuthState(
+            isLoggedIn = isLoggedIn,
+            pendingSession = ServiceBookRepository.getPendingAuth()
         )
     }
-    var pendingAuthPhone by remember { mutableStateOf(initialPendingSession?.phone ?: "") }
+    var isNewUserRegistration by remember { mutableStateOf(initialState.isNewUserRegistration) }
+    var yandexAuthSource by remember { mutableStateOf("login") }
+    var pendingAuthRequest by remember { mutableStateOf(initialState.pendingAuthRequest) }
+    var pendingAuthPhone by remember { mutableStateOf(initialState.pendingAuthPhone) }
     var authStartError by remember { mutableStateOf<String?>(null) }
     var isAuthStarting by remember { mutableStateOf(false) }
 
@@ -125,7 +124,7 @@ fun ServiceBookApp(
             if (!isAuthStarting) {
                 isAuthStarting = true
                 authStartError = null
-                val clientToken = java.util.UUID.randomUUID().toString()
+                val clientToken = ServiceBookRepository.getOrCreateAuthAttemptToken(phone, mode)
                 try {
                     val request = AuthApiClient.createRequest(BuildConfig.AUTH_API_BASE_URL, phone, mode, clientToken)
                     ServiceBookRepository.savePendingAuth(
@@ -225,13 +224,7 @@ fun ServiceBookApp(
         }
     }
 
-    val initialRoute = remember {
-        when {
-            isLoggedIn -> Screen.MainTab.route
-            pendingAuthRequest != null -> Screen.TelegramAuth.route
-            else -> Screen.Onboarding1.route
-        }
-    }
+    val initialRoute = remember { initialState.initialRoute }
 
     NavHost(
         navController = navController,
@@ -295,6 +288,19 @@ fun ServiceBookApp(
         }
 
         composable(Screen.TelegramAuth.route) {
+            val handleTelegramBack: () -> Unit = {
+                performTelegramBackNavigation(
+                    popBackStack = { navController.popBackStack() },
+                    navigateToLogin = {
+                        navController.navigate(Screen.Login.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    },
+                    clearPendingRequestState = { pendingAuthRequest = null }
+                )
+            }
+            androidx.activity.compose.BackHandler(onBack = handleTelegramBack)
+
             val authRequest = pendingAuthRequest
             if (authRequest != null) {
                 TelegramAuthScreen(
@@ -312,6 +318,7 @@ fun ServiceBookApp(
                     },
                     onSuccess = {
                         ServiceBookRepository.clearPendingAuth()
+                        ServiceBookRepository.clearAuthAttemptToken()
                         pendingAuthRequest = null
                         if (isNewUserRegistration) {
                             isNewUserRegistration = false
@@ -328,21 +335,14 @@ fun ServiceBookApp(
                     },
                     onNeedProfile = {
                         ServiceBookRepository.clearPendingAuth()
+                        ServiceBookRepository.clearAuthAttemptToken()
                         pendingAuthRequest = null
                         isNewUserRegistration = false
                         navController.navigate(Screen.CheckData.route) {
                             popUpTo(Screen.TelegramAuth.route) { inclusive = true }
                         }
                     },
-                    onBack = {
-                        ServiceBookRepository.clearPendingAuth()
-                        pendingAuthRequest = null
-                        if (!navController.popBackStack()) {
-                            navController.navigate(Screen.Login.route) {
-                                popUpTo(0) { inclusive = true }
-                            }
-                        }
-                    }
+                    onBack = handleTelegramBack
                 )
             } else {
                 Text("Запрос авторизации не создан. Вернитесь назад и повторите попытку.")
@@ -562,5 +562,51 @@ fun ServiceBookApp(
                 onBack = { navController.popBackStack() }
             )
         }
+    }
+}
+
+internal data class RestoredTelegramAuthState(
+    val initialRoute: String,
+    val isNewUserRegistration: Boolean,
+    val pendingAuthRequest: AuthRequest?,
+    val pendingAuthPhone: String
+)
+
+internal fun resolveInitialAuthState(
+    isLoggedIn: Boolean,
+    pendingSession: PendingAuthSession?,
+    nowMs: Long = System.currentTimeMillis()
+): RestoredTelegramAuthState {
+    if (isLoggedIn) {
+        return RestoredTelegramAuthState(
+            initialRoute = Screen.MainTab.route,
+            isNewUserRegistration = false,
+            pendingAuthRequest = null,
+            pendingAuthPhone = ""
+        )
+    }
+    val request = pendingSession?.let {
+        val remainingSeconds = ((it.deadlineMs - nowMs) / 1000).toInt().coerceAtLeast(1)
+        AuthRequest(it.requestId, it.botUrl, remainingSeconds)
+    }
+    val route = if (request != null) Screen.TelegramAuth.route else Screen.Onboarding1.route
+    return RestoredTelegramAuthState(
+        initialRoute = route,
+        isNewUserRegistration = pendingSession?.mode == "register",
+        pendingAuthRequest = request,
+        pendingAuthPhone = pendingSession?.phone ?: ""
+    )
+}
+
+internal fun performTelegramBackNavigation(
+    popBackStack: () -> Boolean,
+    navigateToLogin: () -> Unit,
+    clearPendingRequestState: () -> Unit
+) {
+    ServiceBookRepository.clearPendingAuth()
+    ServiceBookRepository.clearAuthAttemptToken()
+    clearPendingRequestState()
+    if (!popBackStack()) {
+        navigateToLogin()
     }
 }

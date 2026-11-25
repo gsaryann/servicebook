@@ -103,7 +103,12 @@ def require_bot(x_bot_secret: str | None = Header(default=None)) -> None:
 class CreateAuthRequest(BaseModel):
     phone: str = Field(min_length=10, max_length=24)
     mode: Literal["register", "login"]
-    client_token: str | None = None
+    client_token: str | None = Field(
+        default=None,
+        min_length=16,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
 
 
 class AuthRequestOut(BaseModel):
@@ -133,6 +138,13 @@ def health() -> dict[str, str]:
 def create_auth_request(payload: CreateAuthRequest, request: Request) -> AuthRequestOut:
     client_ip = request.client.host if request.client else "127.0.0.1"
     now = int(time.time())
+
+    stale_ips = [
+        ip for ip, ts_list in ip_request_counts.items()
+        if not any(now - t < 60 for t in ts_list)
+    ]
+    for stale_ip in stale_ips:
+        del ip_request_counts[stale_ip]
 
     history = [t for t in ip_request_counts.get(client_ip, []) if now - t < 60]
     if len(history) >= MAX_REQUESTS_PER_MINUTE_PER_IP:
@@ -176,7 +188,10 @@ def create_auth_request(payload: CreateAuthRequest, request: Request) -> AuthReq
                 is_same_client = bool(
                     payload.client_token
                     and active_request["client_token"]
-                    and secrets.compare_digest(payload.client_token, active_request["client_token"])
+                    and secrets.compare_digest(
+                        payload.client_token.encode("utf-8"),
+                        str(active_request["client_token"]).encode("utf-8"),
+                    )
                 )
                 if is_same_client:
                     remaining_ttl = max(1, active_request["expires_at"] - now)

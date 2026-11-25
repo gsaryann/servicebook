@@ -25,7 +25,7 @@ class AuthApiTests(unittest.TestCase):
 
     def create(self, phone="9991234567", mode="register", client_token=None):
         payload = {"phone": phone, "mode": mode}
-        if client_token:
+        if client_token is not None:
             payload["client_token"] = client_token
         return self.client.post("/auth/requests", json=payload)
 
@@ -204,6 +204,28 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(alice_repeat.status_code, 200)
         self.assertEqual(alice_repeat.json()["request_id"], alice_request_id)
 
+    def test_missing_or_null_client_token_cannot_hijack_existing_request(self):
+        phone = "9994443399"
+        alice_resp = self.create(phone=phone, client_token="alice_secret_token_12345")
+        self.assertEqual(alice_resp.status_code, 200)
+
+        # Запрос без client_token (отсутствует) -> 429 без раскрытия request_id
+        omitted_resp = self.create(phone=phone, client_token=None)
+        self.assertEqual(omitted_resp.status_code, 429)
+        self.assertNotIn("request_id", omitted_resp.text)
+
+        # Запрос с явным client_token: null -> 429 без раскрытия request_id
+        null_resp = self.client.post("/auth/requests", json={"phone": phone, "mode": "register", "client_token": None})
+        self.assertEqual(null_resp.status_code, 429)
+        self.assertNotIn("request_id", null_resp.text)
+
+        # Если первый запрос был без client_token, повторный без client_token также получает 429 (fail-closed)
+        legacy_phone = "9994443388"
+        self.assertEqual(self.create(phone=legacy_phone, client_token=None).status_code, 200)
+        legacy_repeat = self.create(phone=legacy_phone, client_token=None)
+        self.assertEqual(legacy_repeat.status_code, 429)
+        self.assertNotIn("request_id", legacy_repeat.text)
+
     def test_ip_rate_limiting_blocks_mass_creation_of_different_phones(self):
         # Очищаем трекер лимитов для чистоты теста
         main.ip_request_counts.clear()
@@ -218,6 +240,76 @@ class AuthApiTests(unittest.TestCase):
         blocked = self.create(phone="9990009999")
         self.assertEqual(blocked.status_code, 429)
         self.assertTrue("Слишком много запросов" in blocked.text)
+
+    def test_invalid_client_token_rejected_with_422(self):
+        phone = "9993331122"
+        # Создаём активный запрос с валидным токеном
+        valid = self.create(phone=phone, client_token="valid_client_token_123456")
+        self.assertEqual(valid.status_code, 200)
+
+        invalid_tokens = [
+            "кириллица_токен_123456",  # non-ASCII (ранее вызывал TypeError 500)
+            "",                       # пустая строка
+            "short",                  # слишком короткий (< 16)
+            "a" * 129,                # слишком длинный (> 128)
+            "bad token with spaces!", # недопустимые символы
+        ]
+        for bad_token in invalid_tokens:
+            resp = self.create(phone=phone, client_token=bad_token)
+            self.assertEqual(resp.status_code, 422, f"Expected 422 for token {bad_token!r}, got {resp.status_code}")
+
+    def test_stale_ip_entries_are_cleaned_from_rate_limiter(self):
+        now = int(main.time.time())
+        main.ip_request_counts["10.0.0.1"] = [now - 120]
+        main.ip_request_counts["10.0.0.2"] = [now - 90]
+        main.ip_request_counts["10.0.0.3"] = [now - 10]
+
+        resp = self.create(phone="9992221100")
+        self.assertEqual(resp.status_code, 200)
+
+        self.assertNotIn("10.0.0.1", main.ip_request_counts)
+        self.assertNotIn("10.0.0.2", main.ip_request_counts)
+        self.assertIn("10.0.0.3", main.ip_request_counts)
+
+    def test_sqlite_migration_adds_client_token_without_data_loss(self):
+        import sqlite3
+        legacy_db_path = os.path.join(self.tmp.name, "legacy.sqlite3")
+        conn = sqlite3.connect(legacy_db_path)
+        conn.executescript(
+            """
+            CREATE TABLE users (
+                phone TEXT PRIMARY KEY,
+                telegram_user_id INTEGER NOT NULL UNIQUE,
+                created_at INTEGER NOT NULL
+            );
+            CREATE TABLE auth_requests (
+                request_id TEXT PRIMARY KEY,
+                phone TEXT NOT NULL,
+                mode TEXT NOT NULL CHECK(mode IN ('register', 'login')),
+                status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'rejected', 'expired')),
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                telegram_user_id INTEGER
+            );
+            INSERT INTO users (phone, telegram_user_id, created_at) VALUES ('9991112233', 777, 1700000000);
+            INSERT INTO auth_requests (request_id, phone, mode, status, created_at, expires_at)
+                VALUES ('legacy_req_123456789012345', '9991112233', 'login', 'pending', 1700000000, 1700000300);
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        with patch.object(main, "DB_PATH", main.Path(legacy_db_path)):
+            main.init_db()
+            with main.db() as migrated:
+                cols = [r["name"] for r in migrated.execute("PRAGMA table_info(auth_requests)").fetchall()]
+                self.assertIn("client_token", cols)
+                user = migrated.execute("SELECT * FROM users WHERE phone = '9991112233'").fetchone()
+                self.assertIsNotNone(user)
+                self.assertEqual(user["telegram_user_id"], 777)
+                req = migrated.execute("SELECT * FROM auth_requests WHERE request_id = 'legacy_req_123456789012345'").fetchone()
+                self.assertIsNotNone(req)
+                self.assertIsNone(req["client_token"])
 
 
 if __name__ == "__main__":

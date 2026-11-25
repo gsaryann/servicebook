@@ -172,6 +172,44 @@ object ServiceBookRepository {
         }
     }
 
+    fun getOrCreateAuthAttemptToken(phone: String, mode: String): String {
+        val phoneKey = getPhoneKey(phone)
+        val prefs = sharedPrefs
+        if (prefs != null) {
+            val savedToken = prefs.getString("attempt_auth_token", null)
+            val savedPhone = prefs.getString("attempt_auth_phone_key", null)
+            val savedMode = prefs.getString("attempt_auth_mode", null)
+            val savedAt = prefs.getLong("attempt_auth_created_at", 0L)
+            if (!savedToken.isNullOrBlank() &&
+                savedPhone == phoneKey &&
+                savedMode == mode &&
+                System.currentTimeMillis() - savedAt < 300_000L
+            ) {
+                return savedToken
+            }
+        }
+        val newToken = java.util.UUID.randomUUID().toString()
+        prefs?.edit()?.apply {
+            putString("attempt_auth_token", newToken)
+            putString("attempt_auth_phone_key", phoneKey)
+            putString("attempt_auth_mode", mode)
+            putLong("attempt_auth_created_at", System.currentTimeMillis())
+            apply()
+        }
+        return newToken
+    }
+
+    fun clearAuthAttemptToken() {
+        val prefs = sharedPrefs ?: return
+        prefs.edit().apply {
+            remove("attempt_auth_token")
+            remove("attempt_auth_phone_key")
+            remove("attempt_auth_mode")
+            remove("attempt_auth_created_at")
+            apply()
+        }
+    }
+
     fun init(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         sharedPrefs = prefs

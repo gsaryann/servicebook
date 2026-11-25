@@ -161,6 +161,67 @@ class RegistrationDraftTest {
         ServiceBookRepository.clearPendingAuth()
         assertNull(ServiceBookRepository.getPendingAuth())
     }
+
+    @Test
+    fun getPendingAuthReturnsNullAndClearsExpiredSession() {
+        val phone = "+7 (999) 111-00-22"
+        // Сохраняем сессию с expiresIn = 0 (deadlineMs <= now, уже истекла)
+        ServiceBookRepository.savePendingAuth(
+            requestId = "req_expired_1234567890123456",
+            botUrl = "https://t.me/testbot?start=sb_exp",
+            phone = phone,
+            mode = "register",
+            expiresIn = 0,
+            clientToken = "client_tok_exp"
+        )
+        // Принудительно сдвигаем deadline_ms в прошлое
+        fakePrefs.edit().putLong("pending_auth_deadline_ms", System.currentTimeMillis() - 1_000L).apply()
+
+        val restored = ServiceBookRepository.getPendingAuth()
+        assertNull("Истёкшая сессия не должна восстанавливаться", restored)
+        assertTrue(
+            "Ключ истёкшей сессии должен быть удалён из SharedPreferences",
+            !fakePrefs.contains("pending_auth_request_id")
+        )
+    }
+
+    @Test
+    fun pendingAuthPreservesRegisterModeAcrossProcessRestart() {
+        val phone = "+7 (999) 111-00-33"
+        ServiceBookRepository.savePendingAuth(
+            requestId = "req_reg_12345678901234567890",
+            botUrl = "https://t.me/testbot?start=sb_reg",
+            phone = phone,
+            mode = "register",
+            expiresIn = 300,
+            clientToken = "client_tok_reg"
+        )
+
+        ServiceBookRepository.initForTesting(fakePrefs)
+
+        val restored = ServiceBookRepository.getPendingAuth()
+        assertNotNull(restored)
+        assertEquals("register", restored?.mode)
+    }
+
+    @Test
+    fun authAttemptTokenReusedOnRetryAndClearedOnFinish() {
+        val phone = "+7 (999) 222-00-11"
+        val firstToken = ServiceBookRepository.getOrCreateAuthAttemptToken(phone, "login")
+        val retryToken = ServiceBookRepository.getOrCreateAuthAttemptToken(phone, "login")
+
+        assertTrue(firstToken.length >= 16)
+        assertEquals("Повторный запрос (например, после таймаута) должен использовать тот же client_token", firstToken, retryToken)
+
+        // Другой номер получает другой токен
+        val otherPhoneToken = ServiceBookRepository.getOrCreateAuthAttemptToken("+7 (999) 222-00-99", "login")
+        assertTrue(otherPhoneToken != firstToken)
+
+        // После очистки попытки генерируется новый токен
+        ServiceBookRepository.clearAuthAttemptToken()
+        val afterClearToken = ServiceBookRepository.getOrCreateAuthAttemptToken(phone, "login")
+        assertTrue(afterClearToken != otherPhoneToken)
+    }
 }
 
 class FakeSharedPreferences : SharedPreferences {
