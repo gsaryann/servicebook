@@ -27,6 +27,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.servicebook.data.AuthApiClient
+import com.servicebook.data.AuthRequest
 import com.servicebook.data.ServiceBookRepository
 import com.servicebook.ui.components.AppBottomNavigation
 import com.servicebook.ui.navigation.BottomTab
@@ -104,6 +106,35 @@ fun ServiceBookApp(
     var historyDeletedToast by remember { mutableStateOf<String?>(null) }
     var isNewUserRegistration by remember { mutableStateOf(false) }
     var yandexAuthSource by remember { mutableStateOf("login") }
+    var pendingAuthRequest by remember { mutableStateOf<AuthRequest?>(null) }
+    var pendingAuthPhone by remember { mutableStateOf("") }
+    var authStartError by remember { mutableStateOf<String?>(null) }
+    var isAuthStarting by remember { mutableStateOf(false) }
+
+    val startTelegramAuth: (String, String) -> Unit = { phone, mode ->
+        coroutineScope.launch {
+            if (!isAuthStarting) {
+                isAuthStarting = true
+                authStartError = null
+                pendingAuthRequest = null
+                try {
+                    val request = AuthApiClient.createRequest(BuildConfig.AUTH_API_BASE_URL, phone, mode)
+                    pendingAuthRequest = request
+                    pendingAuthPhone = phone
+                    navController.navigate(Screen.TelegramAuth.route)
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(request.botUrl)))
+                    } catch (_: Exception) {
+                        // The TelegramAuthScreen keeps an explicit button to open the bot again.
+                    }
+                } catch (error: Exception) {
+                    authStartError = error.message ?: "Не удалось подключиться к локальному серверу ServiceBook."
+                } finally {
+                    isAuthStarting = false
+                }
+            }
+        }
+    }
 
     val yandexLauncher = rememberLauncherForActivityResult(yandexSdk.contract) { result ->
         when (result) {
@@ -190,10 +221,12 @@ fun ServiceBookApp(
         // 2. Auth Flow (Pages 3 - 10)
         composable(Screen.Login.route) {
             LoginScreen(
-                onTelegramClick = {
+                onTelegramClick = { phone ->
                     isNewUserRegistration = false
-                    navController.navigate(Screen.TelegramAuth.route)
+                    startTelegramAuth(phone, "login")
                 },
+                isTelegramLoading = isAuthStarting,
+                telegramError = authStartError,
                 onYandexClick = {
                     yandexAuthSource = "login"
                     yandexLauncher.launch(YandexAuthLoginOptions())
@@ -207,8 +240,10 @@ fun ServiceBookApp(
             RegisterScreen(
                 onContinueTelegram = {
                     isNewUserRegistration = true
-                    navController.navigate(Screen.TelegramAuth.route)
+                    startTelegramAuth(ServiceBookRepository.userProfile.value.phone, "register")
                 },
+                isTelegramLoading = isAuthStarting,
+                telegramError = authStartError,
                 onContinueYandex = {
                     yandexAuthSource = "register"
                     yandexLauncher.launch(YandexAuthLoginOptions())
@@ -224,9 +259,22 @@ fun ServiceBookApp(
         }
 
         composable(Screen.TelegramAuth.route) {
-            TelegramAuthScreen(
-                isRegistration = isNewUserRegistration,
-                onSuccess = {
+            val authRequest = pendingAuthRequest
+            if (authRequest != null) {
+                TelegramAuthScreen(
+                    isRegistration = isNewUserRegistration,
+                    requestId = authRequest.requestId,
+                    botUrl = authRequest.botUrl,
+                    phone = pendingAuthPhone,
+                    expiresIn = authRequest.expiresIn,
+                    onOpenBot = { url ->
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (_: Exception) {
+                            authStartError = "Не удалось открыть Telegram. Проверьте, установлен ли Telegram."
+                        }
+                    },
+                    onSuccess = {
                     if (isNewUserRegistration) {
                         isNewUserRegistration = false
                         navController.navigate(Screen.AddCar.route) {
@@ -239,9 +287,12 @@ fun ServiceBookApp(
                             popUpTo(Screen.TelegramAuth.route) { inclusive = true }
                         }
                     }
-                },
-                onBack = { navController.popBackStack() }
-            )
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                Text("Запрос авторизации не создан. Вернитесь назад и повторите попытку.")
+            }
         }
 
         composable(Screen.YandexAuth.route) {
