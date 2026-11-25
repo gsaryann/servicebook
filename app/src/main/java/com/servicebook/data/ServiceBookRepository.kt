@@ -42,19 +42,6 @@ object ServiceBookRepository {
     private val _documents = MutableStateFlow<List<DocumentItem>>(emptyList())
     val documents: StateFlow<List<DocumentItem>> = _documents.asStateFlow()
 
-    var activeAuthCode: String = ""
-        private set
-
-    fun generateNewAuthCode(): String {
-        val code = (1000..9999).random().toString()
-        activeAuthCode = code
-        return code
-    }
-
-    fun verifyAuthCode(enteredCode: String): Boolean {
-        return activeAuthCode.isNotBlank() && enteredCode.trim() == activeAuthCode.trim()
-    }
-
     fun getPhoneKey(phone: String): String {
         val digits = phone.filter { it.isDigit() }
         return if (digits.length >= 10) digits.takeLast(10) else digits
