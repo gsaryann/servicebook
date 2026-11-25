@@ -1,339 +1,323 @@
+"""Telegram polling bot that delegates all authentication decisions to the local API."""
+from __future__ import annotations
+
 import json
 import os
-import random
+import re
 import time
-import urllib.parse
+import urllib.error
 import urllib.request
+from pathlib import Path
+from typing import Any, Callable
 
-# Токен бота от @BotFather
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
+
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-API_URL = f"https://api.telegram.org/bot{BOT_TOKEN}" if BOT_TOKEN else ""
-# Прокси на порту 10809 (v2ray/xray HTTP proxy) для обхода блокировок РКН к api.telegram.org
+API_URL = os.getenv("AUTH_API_URL", "http://127.0.0.1:8000").strip().rstrip("/")
+INTERNAL_BOT_SECRET = os.getenv("INTERNAL_BOT_SECRET", "").strip()
 PROXY_URL = os.getenv("TELEGRAM_PROXY_URL", "").strip()
-# Файл сессий для хранения подтвержденных номеров и кодов
-SESSIONS_FILE = os.path.join(os.path.dirname(__file__), "auth_sessions.json")
 
-# URL веб-страницы GitHub Pages для бесшовного редиректа обратно в Android-приложение
-APP_REDIRECT_URL = "https://gsaryann.github.io/servicebook/"
 
-def get_app_button():
-    return {
-        "inline_keyboard": [
-            [{"text": "🚗 Открыть ServiceBook", "url": APP_REDIRECT_URL}]
-        ]
-    }
+class ApiError(RuntimeError):
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
 
-# Временные ожидающие запросы из диплинков приложения: {chat_id: {"code": code, "expected_phone": expected_phone}}
-PENDING_REQUESTS = {}
 
-def normalize_phone(phone_str: str) -> str:
-    """Оставляет последние 10 цифр номера для надёжного сравнения."""
-    if not phone_str:
-        return ""
-    digits = "".join(ch for ch in str(phone_str) if ch.isdigit())
-    if len(digits) >= 10:
-        return digits[-10:]
-    return digits
+def _read_json(response: Any) -> dict[str, Any]:
+    return json.loads(response.read().decode("utf-8"))
 
-def format_phone_display(phone_str: str) -> str:
-    """Форматирует номер для красивого отображения в сообщениях."""
-    if not phone_str:
-        return ""
-    digits = "".join(ch for ch in str(phone_str) if ch.isdigit())
-    if len(digits) == 10:
-        return f"+7 ({digits[:3]}) {digits[3:6]}-{digits[6:8]}-{digits[8:]}"
-    elif len(digits) == 11 and (digits.startswith("7") or digits.startswith("8")):
-        d = digits[1:]
-        return f"+7 ({d[:3]}) {d[3:6]}-{d[6:8]}-{d[8:]}"
-    return str(phone_str)
 
-def load_sessions() -> dict:
-    if os.path.exists(SESSIONS_FILE):
+class ServiceBookBot:
+    def __init__(
+        self,
+        bot_token: str,
+        api_url: str,
+        internal_secret: str,
+        telegram_request: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
+        api_request: Callable[[str, str, dict[str, Any] | None], dict[str, Any]] | None = None,
+    ):
+        self.bot_token = bot_token.strip()
+        self.api_url = api_url.rstrip("/")
+        self.internal_secret = internal_secret
+        self.pending_contacts: dict[int, str] = {}
+        self.telegram_request = telegram_request or self._telegram_http_request
+        self.api_request = api_request or self._api_http_request
+
+    def _telegram_http_request(self, method: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if not self.bot_token:
+            raise RuntimeError("BOT_TOKEN is not configured")
+        url = f"https://api.telegram.org/bot{self.bot_token}/{method}"
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=35 if method == "getUpdates" else 15) as response:
+            result = _read_json(response)
+        if not result.get("ok"):
+            raise RuntimeError("Telegram API returned an unsuccessful response")
+        return result
+
+    def _api_http_request(
+        self, method: str, path: str, payload: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        headers = {
+            "Content-Type": "application/json",
+            "X-Bot-Secret": self.internal_secret,
+        }
+        data = json.dumps(payload or {}).encode("utf-8") if method != "GET" else None
+        request = urllib.request.Request(
+            f"{self.api_url}{path}",
+            data=data,
+            headers=headers,
+            method=method,
+        )
         try:
-            with open(SESSIONS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
-    return {}
+            with urllib.request.urlopen(request, timeout=8) as response:
+                return _read_json(response)
+        except urllib.error.HTTPError as error:
+            try:
+                body = json.loads(error.read().decode("utf-8"))
+                detail = str(body.get("detail", "API request rejected"))
+            except (ValueError, UnicodeDecodeError):
+                detail = "API request rejected"
+            raise ApiError(error.code, detail) from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise ApiError(0, "Не удалось связаться с локальным сервером ServiceBook") from None
 
-def save_sessions(sessions: dict):
-    try:
-        with open(SESSIONS_FILE, "w", encoding="utf-8") as f:
-            json.dump(sessions, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print(f"[Ошибка сохранения сессий]: {e}")
+    def _send_message(
+        self, chat_id: int, text: str, reply_markup: dict[str, Any] | None = None
+    ) -> None:
+        payload: dict[str, Any] = {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        self.telegram_request("sendMessage", payload)
 
-def setup_proxy():
-    if PROXY_URL:
-        proxy_handler = urllib.request.ProxyHandler({
-            "http": PROXY_URL,
-            "https": PROXY_URL
-        })
-        opener = urllib.request.build_opener(proxy_handler)
-        urllib.request.install_opener(opener)
-        print(f"[Прокси] Используется прокси: {PROXY_URL}")
+    @staticmethod
+    def _parse_start(text: str) -> str | None:
+        match = re.fullmatch(r"/start(?:@[\w_]+)?\s+sb_([A-Za-z0-9_-]{20,64})", text.strip())
+        return match.group(1) if match else None
 
-def make_request(method: str, params: dict = None) -> dict:
-    url = f"{API_URL}/{method}"
-    headers = {"Content-Type": "application/json"}
-    data = json.dumps(params or {}).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers=headers)
-    timeout_val = 35 if (params and "timeout" in params) else 15
-    try:
-        with urllib.request.urlopen(req, timeout=timeout_val) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except Exception as e:
-        err_str = str(e)
-        if "10060" in err_str or "timed out" in err_str.lower():
-            print("[Блокировка РКН / Ошибка 10060]: Провайдер блокирует прямое HTTPS-подключение к api.telegram.org.")
-            print("👉 Решение: Убедитесь, что v2ray/xray работает на порту 10808.")
+    def process_update(self, update: dict[str, Any]) -> None:
+        try:
+            if "message" in update:
+                self._handle_message(update["message"])
+            elif "callback_query" in update:
+                self._handle_callback(update["callback_query"])
+        except ApiError as error:
+            message = update.get("message", {})
+            callback = update.get("callback_query", {})
+            chat_id = message.get("chat", {}).get("id") or callback.get("message", {}).get("chat", {}).get("id")
+            if chat_id:
+                self._send_message(chat_id, error.detail)
+            if callback.get("id"):
+                self.telegram_request(
+                    "answerCallbackQuery",
+                    {"callback_query_id": callback["id"], "text": error.detail[:180], "show_alert": True},
+                )
+        except Exception as error:
+            # Do not print exception text: it may contain a Telegram bot-token URL.
+            print(f"[BOT] Ошибка обработки обновления: {type(error).__name__}")
+
+    def _handle_message(self, message: dict[str, Any]) -> None:
+        sender_id = message.get("from", {}).get("id")
+        chat_id = message.get("chat", {}).get("id")
+        if not sender_id or not chat_id:
+            return
+
+        text = message.get("text", "")
+        if text.startswith("/start"):
+            request_id = self._parse_start(text)
+            if not request_id:
+                self._send_message(
+                    chat_id,
+                    "Откройте бота по ссылке из приложения ServiceBook, чтобы подтвердить вход.",
+                )
+                return
+            self.pending_contacts.pop(chat_id, None)
+            request = self.api_request("GET", f"/internal/auth/requests/{request_id}", None)
+            if request.get("mode") == "register":
+                self.pending_contacts[chat_id] = request_id
+                keyboard = {
+                    "keyboard": [[{"text": "📱 Поделиться своим номером", "request_contact": True}]],
+                    "resize_keyboard": True,
+                    "one_time_keyboard": True,
+                }
+                self._send_message(
+                    chat_id,
+                    "Для регистрации ServiceBook подтвердите номер телефона кнопкой ниже. "
+                    "Отправьте именно свой контакт Telegram.",
+                    keyboard,
+                )
+                return
+
+            if request.get("mode") != "login":
+                self._send_message(chat_id, "Неизвестный тип запроса авторизации.")
+                return
+            if request.get("known_telegram_user_id") != sender_id:
+                self._send_message(
+                    chat_id,
+                    "⛔ Этот Telegram-аккаунт не привязан к указанному номеру. "
+                    "Войдите с привязанного аккаунта.",
+                    {"remove_keyboard": True},
+                )
+                return
+
+            keyboard = {
+                "inline_keyboard": [[
+                    {"text": "✅ Подтвердить вход", "callback_data": f"approve:{request_id}"},
+                    {"text": "❌ Отклонить", "callback_data": f"reject:{request_id}"},
+                ]]
+            }
+            self._send_message(
+                chat_id,
+                "Запрошен вход в ServiceBook. Если это вы, подтвердите вход кнопкой ниже.",
+                keyboard,
+            )
+            return
+
+        if "contact" in message:
+            self._handle_contact(message)
+            return
+
+        if text:
+            self._send_message(
+                chat_id,
+                "Для авторизации откройте бота по ссылке из приложения ServiceBook.",
+            )
+
+    def _handle_contact(self, message: dict[str, Any]) -> None:
+        chat_id = message["chat"]["id"]
+        sender_id = message["from"]["id"]
+        request_id = self.pending_contacts.get(chat_id)
+        if not request_id:
+            self._send_message(chat_id, "Сначала откройте ссылку регистрации из приложения ServiceBook.")
+            return
+
+        contact = message["contact"]
+        if contact.get("user_id") != sender_id:
+            self._send_message(
+                chat_id,
+                "Нужно поделиться собственным контактом через кнопку Telegram, а не пересылать чужой номер.",
+            )
+            return
+
+        phone = str(contact.get("phone_number", "")).strip()
+        if not phone:
+            self._send_message(chat_id, "Telegram не передал номер телефона. Попробуйте ещё раз.")
+            return
+
+        result = self.api_request(
+            "POST",
+            "/internal/auth/approve",
+            {
+                "request_id": request_id,
+                "telegram_user_id": sender_id,
+                "contact_user_id": contact.get("user_id"),
+                "contact_phone": phone,
+                "decision": "approve",
+            },
+        )
+        if result.get("status") == "approved":
+            self.pending_contacts.pop(chat_id, None)
+            self._send_message(
+                chat_id,
+                "✅ Номер подтверждён. Вернитесь в ServiceBook — приложение завершит авторизацию автоматически.",
+                {"remove_keyboard": True},
+            )
+
+    def _handle_callback(self, callback: dict[str, Any]) -> None:
+        callback_id = callback.get("id")
+        sender_id = callback.get("from", {}).get("id")
+        data = callback.get("data", "")
+        match = re.fullmatch(r"(approve|reject):([A-Za-z0-9_-]{20,64})", data)
+        if not callback_id or not sender_id or not match:
+            return
+
+        decision, request_id = match.groups()
+        request = self.api_request("GET", f"/internal/auth/requests/{request_id}", None)
+        if request.get("mode") != "login" or request.get("known_telegram_user_id") != sender_id:
+            self.telegram_request(
+                "answerCallbackQuery",
+                {"callback_query_id": callback_id, "text": "Этот запрос предназначен другому Telegram-аккаунту.", "show_alert": True},
+            )
+            return
+
+        result = self.api_request(
+            "POST",
+            "/internal/auth/approve",
+            {
+                "request_id": request_id,
+                "telegram_user_id": sender_id,
+                "decision": decision,
+            },
+        )
+        status = result.get("status")
+        if status == "approved":
+            answer = "Вход подтверждён. Вернитесь в приложение."
+        elif status == "rejected":
+            answer = "Запрос на вход отклонён."
         else:
-            # Never print exception text: urllib errors can contain the bot-token URL.
-            print(f"[Ошибка запроса {method}]: {type(e).__name__}")
-        return {}
+            answer = "Не удалось обработать запрос."
+        self.telegram_request(
+            "answerCallbackQuery",
+            {"callback_query_id": callback_id, "text": answer, "show_alert": True},
+        )
+        message = callback.get("message", {})
+        if message.get("chat", {}).get("id") and message.get("message_id"):
+            self.telegram_request(
+                "editMessageText",
+                {
+                    "chat_id": message["chat"]["id"],
+                    "message_id": message["message_id"],
+                    "text": answer,
+                },
+            )
 
-def send_message(chat_id: int, text: str, reply_markup: dict = None):
-    payload = {
-        "chat_id": chat_id,
-        "text": text,
-        "parse_mode": "HTML"
-    }
-    if reply_markup:
-        payload["reply_markup"] = reply_markup
-    return make_request("sendMessage", payload)
 
-def run_bot():
+def configure_proxy(proxy_url: str) -> None:
+    if proxy_url:
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
+        )
+        urllib.request.install_opener(opener)
+
+
+def run_bot() -> None:
     if not BOT_TOKEN:
-        raise RuntimeError("BOT_TOKEN is not set. Configure it as an environment variable.")
-    setup_proxy()
+        raise RuntimeError("BOT_TOKEN is not configured in bot/.env")
+    if len(INTERNAL_BOT_SECRET) < 32:
+        raise RuntimeError("INTERNAL_BOT_SECRET must contain at least 32 random characters in bot/.env")
+    if not API_URL:
+        raise RuntimeError("AUTH_API_URL is not configured in bot/.env")
 
-    print("=" * 60)
-    print("ServiceBook Telegram Auth Bot запущен...")
-    print("Бот: @authservicebookbot")
-    print("=" * 60)
+    configure_proxy(PROXY_URL)
+    bot = ServiceBookBot(BOT_TOKEN, API_URL, INTERNAL_BOT_SECRET)
+    print("ServiceBook Telegram bot started. Waiting for Telegram updates...")
 
-    last_update_id = 0
-    sessions = load_sessions()
-
+    offset = 0
     while True:
         try:
-            updates = make_request("getUpdates", {"offset": last_update_id + 1, "timeout": 20})
-            if not updates or not updates.get("ok"):
-                time.sleep(2)
-                continue
+            response = bot.telegram_request(
+                "getUpdates",
+                {
+                    "offset": offset + 1,
+                    "timeout": 20,
+                    "allowed_updates": ["message", "callback_query"],
+                },
+            )
+            for update in response.get("result", []):
+                offset = max(offset, int(update.get("update_id", offset)))
+                bot.process_update(update)
+        except Exception as error:
+            print(f"[BOT] Ошибка получения обновлений: {type(error).__name__}")
+            time.sleep(2)
 
-            for update in updates.get("result", []):
-                last_update_id = update["update_id"]
-
-                if "message" not in update:
-                    continue
-
-                msg = update["message"]
-                chat_id = msg["chat"]["id"]
-                user_first_name = msg.get("from", {}).get("first_name", "Пользователь")
-
-                # 1. Команда /reset или сброс привязки
-                if "text" in msg and msg["text"].strip().lower() in ["/reset", "сброс", "/clear"]:
-                    sessions.pop(str(chat_id), None)
-                    PENDING_REQUESTS.pop(chat_id, None)
-                    save_sessions(sessions)
-                    send_message(
-                        chat_id,
-                        "🔄 <b>Привязка аккаунта сброшена.</b>\n\nТеперь вы можете подтвердить новый номер телефона через приложение ServiceBook.",
-                        {"remove_keyboard": True}
-                    )
-                    continue
-
-                # 2. Если пользователь отправил /start
-                if "text" in msg and msg["text"].startswith("/start"):
-                    parts = msg["text"].strip().split()
-                    
-                    has_app_payload = False
-                    code = None
-                    expected_phone = None
-
-                    if len(parts) > 1:
-                        param = parts[1]
-                        if param.startswith("auth_"):
-                            payload = param.removeprefix("auth_")
-                            subparts = payload.split("_")
-                            code = subparts[0]
-                            if len(subparts) > 1:
-                                expected_phone = subparts[1]
-                            if code.isdigit() and len(code) == 4:
-                                has_app_payload = True
-                        elif param.isdigit() and len(param) == 4:
-                            code = param
-                            has_app_payload = True
-
-                    # А. Обычный /start без параметров из приложения (пользователь просто открыл бота)
-                    if not has_app_payload:
-                        PENDING_REQUESTS.pop(chat_id, None)
-                        if str(chat_id) in sessions and sessions[str(chat_id)].get("verified"):
-                            # Пользователь уже подтвержден: выдаём свежий код для входа
-                            fresh_code = str(random.randint(1000, 9999))
-                            sessions[str(chat_id)]["code"] = fresh_code
-                            save_sessions(sessions)
-
-                            ready_text = (
-                                f"🚗 <b>Вход в ServiceBook</b>\n\n"
-                                f"Здравствуйте, {user_first_name}!\n"
-                                "Ваш Telegram-аккаунт подтверждён.\n\n"
-                                "Ваш проверочный код для входа:\n"
-                                f"🔢 <b><pre>{fresh_code}</pre></b>\n\n"
-                                "Введите этот код в приложении на экране подтверждения.\n\n"
-                                "<i>(Если хотите привязать другой номер, отправьте /reset)</i>"
-                            )
-                            send_message(chat_id, ready_text, get_app_button())
-                            print(f"[{user_first_name}] Обычный /start. Выдан код {fresh_code}.")
-                        else:
-                            info_text = (
-                                "🚗 <b>ServiceBook — Электронная сервисная книжка</b>\n\n"
-                                "Этот бот используется для подтверждения номера телефона и входа в мобильное приложение <b>ServiceBook</b>.\n\n"
-                                "📲 <b>Как войти:</b>\n"
-                                "1. Откройте приложение <b>ServiceBook</b> на телефоне.\n"
-                                "2. Введите ваш номер и нажмите <b>«Получить код в Telegram»</b>.\n"
-                                "3. Вы будете автоматически перенаправлены в этот чат для подтверждения."
-                            )
-                            send_message(chat_id, info_text, {"remove_keyboard": True})
-                            print(f"[{user_first_name}] Запустил бота без приложения. Показана подсказка.")
-                        continue
-
-                    # Б. Переход из приложения с параметрами:
-                    # Если этот аккаунт уже был подтвержден ранее:
-                    if str(chat_id) in sessions and sessions[str(chat_id)].get("verified"):
-                        saved = sessions[str(chat_id)]
-                        saved_phone = saved.get("phone", "")
-                        PENDING_REQUESTS.pop(chat_id, None)
-
-                        # СВЕРКА НОМЕРА: если из приложения передан номер, проверяем совпадение
-                        if expected_phone and normalize_phone(saved_phone) != normalize_phone(expected_phone):
-                            mismatch_text = (
-                                "❌ <b>Несовпадение аккаунта Telegram</b>\n\n"
-                                "Номер телефона этого Telegram-аккаунта не совпадает с номером, указанным в приложении ServiceBook.\n\n"
-                                "🔒 <b>В целях безопасности проверочный код не выдан.</b>\n\n"
-                                "<b>Как войти:</b>\n"
-                                "• Перейдите по ссылке авторизации с Telegram-аккаунта, на который оформлен номер из приложения;\n"
-                                "• Либо вернитесь в приложение ServiceBook и укажите номер вашего текущего Telegram-аккаунта;\n"
-                                "• Если вы сменили номер телефона, отправьте команду /reset."
-                            )
-                            send_message(chat_id, mismatch_text, {"remove_keyboard": True})
-                            print(f"[{user_first_name}] БЛОКИРОВКА /start: несовпадение номеров")
-                            continue
-
-                        # Номера совпали — сохраняем и выдаём код
-                        sessions[str(chat_id)]["code"] = code
-                        save_sessions(sessions)
-
-                        already_text = (
-                            "✅ <b>Номер телефона подтверждён!</b>\n\n"
-                            "Ваш проверочный код для входа в ServiceBook:\n"
-                            f"🔢 <b><pre>{code}</pre></b>\n\n"
-                            "Введите этот код в приложении на экране подтверждения."
-                        )
-                        send_message(chat_id, already_text, get_app_button())
-                        print(f"[{user_first_name}] Переход из приложения. Номер совпал, выдан код {code}.")
-                        continue
-
-                    # В. Переход из приложения, но номер ещё не подтверждён — сохраняем ожидание и просим контакт
-                    PENDING_REQUESTS[chat_id] = {
-                        "code": code,
-                        "expected_phone": expected_phone,
-                        "timestamp": time.time()
-                    }
-                    auth_text = (
-                        f"🚗 <b>Вход в ServiceBook</b>\n\n"
-                        f"Здравствуйте, {user_first_name}!\n"
-                        "Вы запросили код для входа в приложение ServiceBook.\n\n"
-                        "Для подтверждения личности нажмите кнопку <b>«📱 Подтвердить номер телефона»</b> внизу экрана 👇"
-                    )
-                    keyboard = {
-                        "keyboard": [
-                            [{"text": "📱 Подтвердить номер телефона", "request_contact": True}]
-                        ],
-                        "resize_keyboard": True,
-                        "one_time_keyboard": True
-                    }
-                    send_message(chat_id, auth_text, keyboard)
-                    print(f"[{user_first_name}] Перешёл из приложения. Ожидаем номер телефона...")
-
-                # 3. Пользователь нажал кнопку и отправил свой контакт
-                elif "contact" in msg:
-                    contact = msg["contact"]
-                    phone = contact.get("phone_number", "")
-                    if not phone.startswith("+"):
-                        phone = "+" + phone
-
-                    req = PENDING_REQUESTS.pop(chat_id, {})
-                    code = req.get("code") or str(random.randint(1000, 9999))
-                    expected_phone = req.get("expected_phone")
-
-                    # СВЕРКА НОМЕРА ПРИ ОТПРАВКЕ КОНТАКТА
-                    if expected_phone and normalize_phone(phone) != normalize_phone(expected_phone):
-                        fail_text = (
-                            "❌ <b>Несовпадение аккаунта Telegram</b>\n\n"
-                            "Номер телефона этого Telegram-аккаунта не совпадает с номером, указанным в приложении ServiceBook.\n\n"
-                            "🔒 <b>В целях безопасности проверочный код не выдан.</b>\n\n"
-                            "<b>Что нужно сделать:</b>\n"
-                            "1. Вернитесь в приложение ServiceBook.\n"
-                            "2. Укажите правильный номер телефона, к которому привязан ваш текущий Telegram-аккаунт."
-                        )
-                        send_message(chat_id, fail_text, {"remove_keyboard": True})
-                        print(f"[{user_first_name}] ОТКЛОНЕНО: несовпадение номеров")
-                        continue
-
-                    sessions[str(chat_id)] = {
-                        "phone": phone,
-                        "first_name": contact.get("first_name", user_first_name),
-                        "last_name": contact.get("last_name", ""),
-                        "code": code,
-                        "verified": True,
-                        "timestamp": time.time()
-                    }
-                    save_sessions(sessions)
-
-                    success_text = (
-                        "✅ <b>Номер телефона успешно подтверждён!</b>\n\n"
-                        "Ваш проверочный код для входа в ServiceBook:\n"
-                        f"🔢 <b><pre>{code}</pre></b>\n\n"
-                        "<i>Введите этот 4-значный код в приложении ServiceBook на экране подтверждения.</i>"
-                    )
-                    send_message(chat_id, success_text, get_app_button())
-                    print(f"[УСПЕХ] Пользователь {user_first_name} ({phone}) подтвердил номер! Код: {code}")
-
-                # 4. Пользователь написал текст после подтверждения номера
-                elif str(chat_id) in sessions and sessions[str(chat_id)].get("verified"):
-                    fresh_code = str(random.randint(1000, 9999))
-                    sessions[str(chat_id)]["code"] = fresh_code
-                    save_sessions(sessions)
-
-                    verified_reminder = (
-                        "✅ <b>Ваш Telegram-аккаунт подтверждён!</b>\n\n"
-                        "Ваш проверочный код для входа:\n"
-                        f"🔢 <b><pre>{fresh_code}</pre></b>\n\n"
-                        "Введите этот код в приложении на экране подтверждения."
-                    )
-                    send_message(chat_id, verified_reminder, get_app_button())
-
-                # 5. Пользователь написал текст до подтверждения номера
-                elif "text" in msg:
-                    not_verified_text = (
-                        "⚠️ <b>Номер телефона ещё не подтверждён!</b>\n\n"
-                        "Код входа выдаётся только после подтверждения номера.\n"
-                        "Пожалуйста, нажмите кнопку <b>«📱 Подтвердить номер телефона»</b> внизу."
-                    )
-                    keyboard = {
-                        "keyboard": [
-                            [{"text": "📱 Подтвердить номер телефона", "request_contact": True}]
-                        ],
-                        "resize_keyboard": True,
-                        "one_time_keyboard": True
-                    }
-                    send_message(chat_id, not_verified_text, keyboard)
-
-        except Exception as e:
-            print(f"[Ошибка в цикле бота]: {e}")
-            time.sleep(3)
 
 if __name__ == "__main__":
     run_bot()
