@@ -138,8 +138,10 @@ def create_auth_request(payload: CreateAuthRequest) -> AuthRequestOut:
 
         if payload.mode == "register" and user:
             raise HTTPException(status_code=409, detail="Этот номер уже зарегистрирован. Выберите вход.")
-        if payload.mode == "login" and not user:
-            raise HTTPException(status_code=404, detail="Аккаунт с таким номером не найден.")
+
+        # Existing demo accounts are stored locally on Android and have no server
+        # Telegram binding yet. Their first login performs a one-time contact link.
+        request_mode = "register" if payload.mode == "login" and not user else payload.mode
 
         conn.execute(
             """
@@ -147,7 +149,7 @@ def create_auth_request(payload: CreateAuthRequest) -> AuthRequestOut:
                 (request_id, phone, mode, status, created_at, expires_at)
             VALUES (?, ?, ?, 'pending', ?, ?)
             """,
-            (request_id, phone, payload.mode, now, now + REQUEST_TTL),
+            (request_id, phone, request_mode, now, now + REQUEST_TTL),
         )
 
     return AuthRequestOut(
