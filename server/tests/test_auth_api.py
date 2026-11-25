@@ -107,6 +107,79 @@ class AuthApiTests(unittest.TestCase):
         request_id = self.create().json()["request_id"]
         self.assertEqual(self.client.get(f"/internal/auth/requests/{request_id}").status_code, 401)
 
+    def test_cooldown_returns_existing_request_idempotently(self):
+        phone = "9998887766"
+        first = self.create(phone=phone)
+        self.assertEqual(first.status_code, 200)
+        first_data = first.json()
+
+        # Повторный запрос в течение 15 секунд должен вернуть тот же request_id
+        second = self.create(phone=phone)
+        self.assertEqual(second.status_code, 200)
+        second_data = second.json()
+        self.assertEqual(first_data["request_id"], second_data["request_id"])
+        self.assertEqual(first_data["bot_url"], second_data["bot_url"])
+
+        # В БД должен быть ровно один pending-запрос для этого номера
+        with main.db() as conn:
+            pending_count = conn.execute(
+                "SELECT COUNT(*) FROM auth_requests WHERE phone = ? AND status = 'pending'",
+                (main.normalize_phone(phone),)
+            ).fetchone()[0]
+            self.assertEqual(pending_count, 1)
+
+    def test_request_after_cooldown_expires_previous_pending_request(self):
+        phone = "9997776655"
+        normalized = main.normalize_phone(phone)
+        first = self.create(phone=phone)
+        first_id = first.json()["request_id"]
+
+        # Имитируем прошествие 20 секунд (больше кулдауна в 15 с, но меньше TTL)
+        current_time = int(main.time.time())
+        with patch.object(main.time, "time", return_value=current_time + 20):
+            second = self.create(phone=phone)
+            self.assertEqual(second.status_code, 200)
+            second_id = second.json()["request_id"]
+            self.assertNotEqual(first_id, second_id)
+
+        # Предыдущий запрос должен быть переведён в expired, активен только новый
+        with main.db() as conn:
+            first_status = conn.execute(
+                "SELECT status FROM auth_requests WHERE request_id = ?", (first_id,)
+            ).fetchone()["status"]
+            self.assertEqual(first_status, "expired")
+
+            second_status = conn.execute(
+                "SELECT status FROM auth_requests WHERE request_id = ?", (second_id,)
+            ).fetchone()["status"]
+            self.assertEqual(second_status, "pending")
+
+            active_count = conn.execute(
+                "SELECT COUNT(*) FROM auth_requests WHERE phone = ? AND status = 'pending'",
+                (normalized,)
+            ).fetchone()[0]
+            self.assertEqual(active_count, 1)
+
+    def test_stale_records_are_purged_from_database(self):
+        phone = "9995554433"
+        normalized = main.normalize_phone(phone)
+        stale_id = "stale_request_old_123"
+        now = int(main.time.time())
+        # Вставляем запись, истёкшую более часа назад (>3600 с)
+        with main.db() as conn:
+            conn.execute(
+                "INSERT INTO auth_requests (request_id, phone, mode, status, created_at, expires_at) "
+                "VALUES (?, ?, 'login', 'expired', ?, ?)",
+                (stale_id, normalized, now - 4000, now - 3700)
+            )
+
+        # Создание нового запроса должно очистить устаревшие записи
+        self.create()
+
+        with main.db() as conn:
+            row = conn.execute("SELECT 1 FROM auth_requests WHERE request_id = ?", (stale_id,)).fetchone()
+            self.assertIsNone(row, "Устаревшая запись должна быть удалена из базы")
+
 
 if __name__ == "__main__":
     unittest.main()

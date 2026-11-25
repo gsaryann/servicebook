@@ -19,6 +19,8 @@ load_dotenv(BASE_DIR / ".env")
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "servicebook_auth.sqlite3")))
 BOT_SECRET = os.getenv("INTERNAL_BOT_SECRET", "").strip()
 REQUEST_TTL = max(60, min(int(os.getenv("AUTH_REQUEST_TTL_SECONDS", "300")), 900))
+COOLDOWN_SECONDS = 15
+STALE_REQUEST_PURGE_SECONDS = 3600
 
 
 @asynccontextmanager
@@ -128,6 +130,10 @@ def create_auth_request(payload: CreateAuthRequest) -> AuthRequestOut:
     with db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute(
+            "DELETE FROM auth_requests WHERE expires_at < ?",
+            (now - STALE_REQUEST_PURGE_SECONDS,),
+        )
+        conn.execute(
             "UPDATE auth_requests SET status='expired' "
             "WHERE status='pending' AND expires_at <= ?",
             (now,),
@@ -138,6 +144,27 @@ def create_auth_request(payload: CreateAuthRequest) -> AuthRequestOut:
 
         if payload.mode == "register" and user:
             raise HTTPException(status_code=409, detail="Этот номер уже зарегистрирован. Выберите вход.")
+
+        active_request = conn.execute(
+            "SELECT request_id, created_at, expires_at FROM auth_requests "
+            "WHERE phone = ? AND status = 'pending' ORDER BY created_at DESC",
+            (phone,),
+        ).fetchone()
+
+        if active_request:
+            if now - active_request["created_at"] < COOLDOWN_SECONDS:
+                remaining_ttl = max(1, active_request["expires_at"] - now)
+                return AuthRequestOut(
+                    request_id=active_request["request_id"],
+                    bot_url=f"https://t.me/authservicebookbot?start=sb_{active_request['request_id']}",
+                    expires_in=remaining_ttl,
+                )
+            else:
+                conn.execute(
+                    "UPDATE auth_requests SET status = 'expired' "
+                    "WHERE phone = ? AND status = 'pending'",
+                    (phone,),
+                )
 
         # Existing demo accounts are stored locally on Android and have no server
         # Telegram binding yet. Their first login performs a one-time contact link.
