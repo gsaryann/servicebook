@@ -1,0 +1,23 @@
+*.iml
+.gradle/
+/local.properties
+local.properties
+.idea/
+.DS_Store
+build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+.kotlin/
+
+# Python / Bot
+__pycache__/
+*.py[cod]
+*$py.class
+bot/auth_sessions.json
+*.log
+
+# Sensitive
+.env

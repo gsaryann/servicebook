@@ -49,3 +49,36 @@
         .btn {
             display: inline-block;
             width: 100%;
+            padding: 16px;
+            background: #003366;
+            color: #FFFFFF;
+            text-decoration: none;
+            font-size: 16px;
+            font-weight: 600;
+            border-radius: 12px;
+            transition: background 0.2s;
+        }
+        .btn:active {
+            background: #002244;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div class="icon">🚗</div>
+        <h1>Переход в ServiceBook</h1>
+        <p>Возвращаем вас в приложение для ввода проверочного кода...</p>
+        <a class="btn" href="servicebook://auth">Открыть ServiceBook</a>
+    </div>
+
+    <script>
+        // Мгновенный переход в приложение
+        window.location.href = "servicebook://auth";
+        
+        // Повторный переход по таймеру на случай задержки браузера
+        setTimeout(function() {
+            window.location.href = "servicebook://auth";
+        }, 500);
+    </script>
+</body>
+</html>
