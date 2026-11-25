@@ -1,4 +1,5 @@
 import unittest
+import urllib.request
 from unittest.mock import Mock
 
 from telegram_bot import ServiceBookBot
@@ -23,6 +24,27 @@ class BotHandlerTests(unittest.TestCase):
         if contact is not None:
             message["contact"] = contact
         return {"message": message}
+
+    def test_telegram_proxy_does_not_apply_to_local_api_requests(self):
+        bot = ServiceBookBot(
+            bot_token="test-token",
+            api_url="http://127.0.0.1:8000",
+            internal_secret="test-secret",
+            proxy_url="http://127.0.0.1:10809",
+            telegram_request=self.telegram,
+            api_request=self.api,
+        )
+        telegram_proxy = next(
+            handler for handler in bot.telegram_opener.handlers
+            if isinstance(handler, urllib.request.ProxyHandler)
+        )
+        api_proxy = next(
+            (handler for handler in bot.api_opener.handlers
+             if isinstance(handler, urllib.request.ProxyHandler)),
+            None,
+        )
+        self.assertEqual(telegram_proxy.proxies.get("https"), "http://127.0.0.1:10809")
+        self.assertIsNone(api_proxy)
 
     def test_start_registration_requests_own_contact(self):
         self.api.return_value = {
