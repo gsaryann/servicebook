@@ -40,11 +40,18 @@ class ServiceBookBot:
         internal_secret: str,
         telegram_request: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
         api_request: Callable[[str, str, dict[str, Any] | None], dict[str, Any]] | None = None,
+        proxy_url: str = "",
     ):
         self.bot_token = bot_token.strip()
         self.api_url = api_url.rstrip("/")
         self.internal_secret = internal_secret
         self.pending_contacts: dict[int, str] = {}
+        self.telegram_opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
+        ) if proxy_url else urllib.request.build_opener()
+        # The bot talks to the local API directly; never send loopback traffic through
+        # the optional proxy used only to reach Telegram.
+        self.api_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.telegram_request = telegram_request or self._telegram_http_request
         self.api_request = api_request or self._api_http_request
 
@@ -57,7 +64,7 @@ class ServiceBookBot:
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request, timeout=35 if method == "getUpdates" else 15) as response:
+        with self.telegram_opener.open(request, timeout=35 if method == "getUpdates" else 15) as response:
             result = _read_json(response)
         if not result.get("ok"):
             raise RuntimeError("Telegram API returned an unsuccessful response")
@@ -78,7 +85,7 @@ class ServiceBookBot:
             method=method,
         )
         try:
-            with urllib.request.urlopen(request, timeout=8) as response:
+            with self.api_opener.open(request, timeout=8) as response:
                 return _read_json(response)
         except urllib.error.HTTPError as error:
             try:
@@ -280,14 +287,6 @@ class ServiceBookBot:
             )
 
 
-def configure_proxy(proxy_url: str) -> None:
-    if proxy_url:
-        opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
-        )
-        urllib.request.install_opener(opener)
-
-
 def run_bot() -> None:
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN is not configured in bot/.env")
@@ -296,8 +295,7 @@ def run_bot() -> None:
     if not API_URL:
         raise RuntimeError("AUTH_API_URL is not configured in bot/.env")
 
-    configure_proxy(PROXY_URL)
-    bot = ServiceBookBot(BOT_TOKEN, API_URL, INTERNAL_BOT_SECRET)
+    bot = ServiceBookBot(BOT_TOKEN, API_URL, INTERNAL_BOT_SECRET, proxy_url=PROXY_URL)
     print("ServiceBook Telegram bot started. Waiting for Telegram updates...")
 
     offset = 0
