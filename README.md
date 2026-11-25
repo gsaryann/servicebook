@@ -68,3 +68,5 @@
 ## Проверки CI
 
 Ветка `security-fix` запускает автоматические тесты Python-сервера и Telegram-бота, а также unit-тесты и debug-сборку Android-приложения.
+
+CI также проверяет Python-тесты и debug-сборку Android-приложения в GitHub Actions.
