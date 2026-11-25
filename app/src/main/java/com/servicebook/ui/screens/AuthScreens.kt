@@ -3,6 +3,7 @@ package com.servicebook.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import com.servicebook.data.LoginResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -434,6 +435,7 @@ fun TelegramAuthScreen(
     expiresIn: Int,
     onOpenBot: (String) -> Unit,
     onSuccess: () -> Unit,
+    onNeedProfile: () -> Unit = {},
     onBack: () -> Unit
 ) {
     var status by remember(requestId) { mutableStateOf(AuthRequestStatus.PENDING) }
@@ -448,9 +450,15 @@ fun TelegramAuthScreen(
                 connectionError = null
                 when (nextStatus) {
                     AuthRequestStatus.APPROVED -> {
-                        if (isRegistration) ServiceBookRepository.completeRegistrationAndLogin()
-                        else ServiceBookRepository.completeLogin(phone)
-                        onSuccess()
+                        if (isRegistration) {
+                            ServiceBookRepository.completeRegistrationAndLogin(phone)
+                            onSuccess()
+                        } else {
+                            when (ServiceBookRepository.completeLogin(phone)) {
+                                LoginResult.SUCCESS, LoginResult.DRAFT_RESTORED -> onSuccess()
+                                LoginResult.NEED_PROFILE -> onNeedProfile()
+                            }
+                        }
                         return@LaunchedEffect
                     }
                     AuthRequestStatus.REJECTED, AuthRequestStatus.EXPIRED -> return@LaunchedEffect
@@ -728,7 +736,7 @@ fun CheckDataScreen(
 
             if (hasYandexPhone) {
                 CustomInputField(
-                    label = "Телефон · получен из Яндекса",
+                    label = if (savedProfile.firstName.isNotBlank()) "Телефон · получен из Яндекса" else "Телефон · подтверждён в Telegram",
                     value = savedProfile.phone,
                     readOnly = true,
                     onValueChange = {}
@@ -755,7 +763,7 @@ fun CheckDataScreen(
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = if (hasYandexPhone) {
-                    "Телефон нельзя изменить в ServiceBook.\nПродолжая, принимаю условия сервиса и политику конфиденциальности."
+                    "Телефон подтверждён и не может быть изменён.\nПродолжая, принимаю условия сервиса и политику конфиденциальности."
                 } else {
                     "Продолжая, принимаю условия сервиса и политику конфиденциальности."
                 },

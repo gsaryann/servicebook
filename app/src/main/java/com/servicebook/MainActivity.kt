@@ -288,18 +288,24 @@ fun ServiceBookApp(
                         }
                     },
                     onSuccess = {
-                    if (isNewUserRegistration) {
+                        if (isNewUserRegistration) {
+                            isNewUserRegistration = false
+                            navController.navigate(Screen.AddCar.route) {
+                                popUpTo(Screen.TelegramAuth.route) { inclusive = true }
+                            }
+                        } else {
+                            val hasCar = ServiceBookRepository.car.value.brand.isNotBlank()
+                            val dest = if (hasCar) Screen.MainTab.route else Screen.AddCar.route
+                            navController.navigate(dest) {
+                                popUpTo(Screen.TelegramAuth.route) { inclusive = true }
+                            }
+                        }
+                    },
+                    onNeedProfile = {
                         isNewUserRegistration = false
-                        navController.navigate(Screen.AddCar.route) {
+                        navController.navigate(Screen.CheckData.route) {
                             popUpTo(Screen.TelegramAuth.route) { inclusive = true }
                         }
-                    } else {
-                        val hasCar = ServiceBookRepository.car.value.brand.isNotBlank()
-                        val dest = if (hasCar) Screen.MainTab.route else Screen.AddCar.route
-                        navController.navigate(dest) {
-                            popUpTo(Screen.TelegramAuth.route) { inclusive = true }
-                        }
-                    }
                     },
                     onBack = { navController.popBackStack() }
                 )

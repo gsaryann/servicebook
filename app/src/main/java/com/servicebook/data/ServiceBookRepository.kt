@@ -16,6 +16,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+enum class LoginResult {
+    SUCCESS,
+    DRAFT_RESTORED,
+    NEED_PROFILE
+}
+
 object ServiceBookRepository {
 
     private const val PREFS_NAME = "servicebook_prefs"
@@ -52,6 +58,56 @@ object ServiceBookRepository {
         if (key.length != 10) return false
         val prefs = sharedPrefs ?: return false
         return prefs.contains("account_$key")
+    }
+
+    fun initForTesting(prefs: SharedPreferences) {
+        sharedPrefs = prefs
+        _isLoggedIn.value = false
+        _userProfile.value = UserProfile("", "", "", "")
+        _car.value = Car("", "", 0, "", 0)
+        _records.value = emptyList()
+        _documents.value = emptyList()
+        _reminders.value = emptyList()
+    }
+
+    fun saveRegistrationDraft(firstName: String, lastName: String, birthDate: String, phone: String) {
+        val prefs = sharedPrefs ?: return
+        val key = getPhoneKey(phone)
+        if (key.isBlank()) return
+        val draftObj = JSONObject().apply {
+            put("firstName", firstName.trim())
+            put("lastName", lastName.trim())
+            put("birthDate", birthDate.trim())
+            put("phone", phone.trim())
+            put("savedAt", System.currentTimeMillis())
+        }
+        prefs.edit().putString("draft_registration_$key", draftObj.toString()).apply()
+    }
+
+    fun getRegistrationDraft(phone: String): UserProfile? {
+        val prefs = sharedPrefs ?: return null
+        val key = getPhoneKey(phone)
+        if (key.isBlank()) return null
+        val jsonStr = prefs.getString("draft_registration_$key", null) ?: return null
+        return try {
+            val obj = JSONObject(jsonStr)
+            val first = obj.optString("firstName", "").trim()
+            val last = obj.optString("lastName", "").trim()
+            val birth = obj.optString("birthDate", "").trim()
+            val ph = obj.optString("phone", phone).trim()
+            if (first.isNotBlank() || last.isNotBlank()) {
+                UserProfile(first, last, birth, ph)
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun clearRegistrationDraft(phone: String) {
+        val prefs = sharedPrefs ?: return
+        val key = getPhoneKey(phone)
+        if (key.isBlank()) return
+        prefs.edit().remove("draft_registration_$key").apply()
     }
 
     fun init(context: Context) {
@@ -226,45 +282,80 @@ object ServiceBookRepository {
     }
 
     fun prepareRegistration(firstName: String, lastName: String, birthDate: String, phone: String) {
+        val trimmedPhone = phone.trim()
+        val trimmedFirst = firstName.trim()
+        val trimmedLast = lastName.trim()
+        val trimmedBirth = birthDate.trim()
         _userProfile.value = UserProfile(
-            firstName = firstName.trim(),
-            lastName = lastName.trim(),
-            birthDate = birthDate.trim(),
-            phone = phone.trim()
+            firstName = trimmedFirst,
+            lastName = trimmedLast,
+            birthDate = trimmedBirth,
+            phone = trimmedPhone
         )
         _car.value = Car("", "", 0, "", 0)
         _records.value = emptyList()
         _documents.value = emptyList()
         _reminders.value = emptyList()
+        saveRegistrationDraft(trimmedFirst, trimmedLast, trimmedBirth, trimmedPhone)
         // NOT logged in until code is verified!
     }
 
-    fun completeRegistrationAndLogin() {
+    fun completeRegistrationAndLogin(phone: String? = null) {
+        val targetPhone = phone ?: _userProfile.value.phone
+        if (_userProfile.value.firstName.isBlank() && targetPhone.isNotBlank()) {
+            val draft = getRegistrationDraft(targetPhone)
+            if (draft != null) {
+                _userProfile.value = draft
+            }
+        }
         _isLoggedIn.value = true
         saveCurrentAccount()
+        if (targetPhone.isNotBlank()) {
+            clearRegistrationDraft(targetPhone)
+        }
     }
 
     fun completeRegistrationAndLogin(first: String, last: String, birthDate: String, phone: String) {
         prepareRegistration(first, last, birthDate, phone)
-        completeRegistrationAndLogin()
+        completeRegistrationAndLogin(phone)
     }
 
-    fun completeLogin(phone: String) {
+    fun completeLogin(phone: String): LoginResult {
         val loaded = loadAccountByPhone(phone)
-        if (!loaded) {
-            val current = _userProfile.value
-            _userProfile.value = if (current.phone == phone && current.firstName.isNotBlank()) {
-                current
-            } else {
-                UserProfile(phone = phone)
-            }
+        if (loaded) {
+            _isLoggedIn.value = true
+            saveCurrentAccount()
+            return LoginResult.SUCCESS
+        }
+
+        val current = _userProfile.value
+        if (current.phone == phone && current.firstName.isNotBlank()) {
+            _isLoggedIn.value = true
+            saveCurrentAccount()
+            clearRegistrationDraft(phone)
+            return LoginResult.SUCCESS
+        }
+
+        val draft = getRegistrationDraft(phone)
+        if (draft != null && (draft.firstName.isNotBlank() || draft.lastName.isNotBlank())) {
+            _userProfile.value = draft
             _car.value = Car("", "", 0, "", 0)
             _records.value = emptyList()
             _documents.value = emptyList()
             _reminders.value = emptyList()
+            _isLoggedIn.value = true
+            saveCurrentAccount()
+            clearRegistrationDraft(phone)
+            return LoginResult.DRAFT_RESTORED
         }
-        _isLoggedIn.value = true
-        saveCurrentAccount()
+
+        _userProfile.value = UserProfile(phone = phone)
+        _car.value = Car("", "", 0, "", 0)
+        _records.value = emptyList()
+        _documents.value = emptyList()
+        _reminders.value = emptyList()
+        _isLoggedIn.value = false
+        return LoginResult.NEED_PROFILE
     }
 
     fun loadCarAndRecordsOnly(phone: String) {
@@ -305,7 +396,7 @@ object ServiceBookRepository {
                             receiptFileName = obj.optString("receiptFileName", ""),
                             receiptFileSize = obj.optString("receiptFileSize", ""),
                             receiptDrawableName = obj.optString("receiptDrawableName", "receipt_oil"),
-                            receiptFilePath = obj.optString("receiptFilePath", null)
+                            receiptFilePath = if (obj.has("receiptFilePath")) obj.optString("receiptFilePath") else null
                         )
                     )
                 }
@@ -326,7 +417,7 @@ object ServiceBookRepository {
                             fileSize = obj.optString("fileSize", "0 КБ"),
                             isReceipt = obj.optBoolean("isReceipt", false),
                             drawableResName = obj.optString("drawableResName", "receipt_oil"),
-                            filePath = obj.optString("filePath", null)
+                            filePath = if (obj.has("filePath")) obj.optString("filePath") else null
                         )
                     )
                 }
