@@ -42,7 +42,7 @@
 - Consumes: CreateAuthRequest(phone, mode), BotApprove(request_id, telegram_user_id, contact_user_id, contact_phone, decision).
 - Produces: POST /auth/requests -> {request_id, bot_url, expires_in}; GET /auth/requests/{request_id} -> pending|approved|rejected|expired; internal bot endpoints protected by X-Bot-Secret.
 
-- [ ] **Step 1: Write failing API tests** for duplicate registration, unknown login, own-contact requirement, phone mismatch, Telegram ID mismatch, approval/rejection only once, expiry, and repeat polling of approved status.
+- [ ] **Step 1: Write failing API tests** for duplicate registration, first-time login linking for an existing local-only account, own-contact requirement, phone mismatch, Telegram ID mismatch, approval/rejection only once, expiry, and repeat polling of approved status.
 - [ ] **Step 2: Run `(cd server && python -m unittest discover -s tests -v)`** and confirm the new tests fail for the intended missing/incorrect behavior.
 - [ ] **Step 3: Implement the API state machine** with an injectable test database path, atomic state transitions, expiry checks, and repeatable read-only status polling. Remove the in-memory one-shot token cache; the API returns only the final approval state because app data remains local.
 - [ ] **Step 4: Run `python -m unittest discover -s server/tests -v`** and confirm all API tests pass.
