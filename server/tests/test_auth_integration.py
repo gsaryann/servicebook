@@ -1,3 +1,12 @@
+"""
+Интеграционные тесты бэкенда ServiceBook:
+Проверяют совместную работу компонентов FastAPI Auth Server, локальной базы данных SQLite
+и логики Telegram-бота (ServiceBookBot).
+
+Внешний сетевой протокол Telegram API изолирован моком (fake_telegram_request),
+а вызовы Android-клиента осуществляются через TestClient.
+Это интеграционные тесты бэкенда (Backend Integration Tests), а не сквозные E2E тесты Android UI.
+"""
 import json
 import os
 import sys
@@ -20,8 +29,9 @@ import main
 from telegram_bot import ServiceBookBot, ApiError
 
 
-class AuthIntegrationTests(unittest.TestCase):
+class BackendAuthIntegrationTests(unittest.TestCase):
     def setUp(self):
+        main.ip_request_counts.clear()
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.tmp.name, "integration_auth.sqlite3")
         self.path_patcher = patch.object(main, "DB_PATH", main.Path(self.db_path))
@@ -71,7 +81,7 @@ class AuthIntegrationTests(unittest.TestCase):
         self.path_patcher.stop()
         self.tmp.cleanup()
 
-    def test_e2e_registration_flow(self):
+    def test_backend_integration_registration_flow(self):
         phone = "+7 (999) 111-22-33"
         telegram_id = 98765
 
@@ -118,7 +128,7 @@ class AuthIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(user)
             self.assertEqual(user["telegram_user_id"], telegram_id)
 
-    def test_e2e_login_flow_and_rejection(self):
+    def test_backend_integration_login_flow_and_rejection(self):
         phone = "+7 (999) 333-22-11"
         telegram_id = 55443
 
@@ -178,7 +188,7 @@ class AuthIntegrationTests(unittest.TestCase):
         status_rejected = self.client.get(f"/auth/requests/{login2_id}").json()
         self.assertEqual(status_rejected["status"], "rejected")
 
-    def test_e2e_expiration_flow(self):
+    def test_backend_integration_expiration_flow(self):
         phone = "+7 (999) 444-55-66"
         create_resp = self.client.post("/auth/requests", json={"phone": phone, "mode": "register"})
         request_id = create_resp.json()["request_id"]
@@ -202,7 +212,7 @@ class AuthIntegrationTests(unittest.TestCase):
         })
         self.assertTrue(any("истёк" in a.get("text", "") for a in self.answered_callbacks))
 
-    def test_recovery_after_bot_restart(self):
+    def test_backend_integration_recovery_after_bot_restart(self):
         phone = "+7 (999) 777-66-55"
         telegram_id = 44556
 
@@ -249,7 +259,7 @@ class AuthIntegrationTests(unittest.TestCase):
         final_status = self.client.get(f"/auth/requests/{request_id}").json()
         self.assertEqual(final_status["status"], "approved")
 
-    def test_server_unreachable_error_handling(self):
+    def test_backend_integration_server_unreachable_error_handling(self):
         def failing_api_request(method: str, path: str, payload: dict | None) -> dict:
             raise ApiError(0, "Не удалось связаться с локальным сервером ServiceBook")
 

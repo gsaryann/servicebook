@@ -107,8 +107,16 @@ fun ServiceBookApp(
     var historyDeletedToast by remember { mutableStateOf<String?>(null) }
     var isNewUserRegistration by remember { mutableStateOf(false) }
     var yandexAuthSource by remember { mutableStateOf("login") }
-    var pendingAuthRequest by remember { mutableStateOf<AuthRequest?>(null) }
-    var pendingAuthPhone by remember { mutableStateOf("") }
+    val initialPendingSession = remember { ServiceBookRepository.getPendingAuth() }
+    var pendingAuthRequest by remember {
+        mutableStateOf(
+            initialPendingSession?.let {
+                val remainingSeconds = ((it.deadlineMs - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(1)
+                AuthRequest(it.requestId, it.botUrl, remainingSeconds)
+            }
+        )
+    }
+    var pendingAuthPhone by remember { mutableStateOf(initialPendingSession?.phone ?: "") }
     var authStartError by remember { mutableStateOf<String?>(null) }
     var isAuthStarting by remember { mutableStateOf(false) }
 
@@ -117,11 +125,20 @@ fun ServiceBookApp(
             if (!isAuthStarting) {
                 isAuthStarting = true
                 authStartError = null
-                pendingAuthRequest = null
+                val clientToken = java.util.UUID.randomUUID().toString()
                 try {
-                    val request = AuthApiClient.createRequest(BuildConfig.AUTH_API_BASE_URL, phone, mode)
+                    val request = AuthApiClient.createRequest(BuildConfig.AUTH_API_BASE_URL, phone, mode, clientToken)
+                    ServiceBookRepository.savePendingAuth(
+                        requestId = request.requestId,
+                        botUrl = request.botUrl,
+                        phone = phone,
+                        mode = mode,
+                        expiresIn = request.expiresIn,
+                        clientToken = clientToken
+                    )
                     pendingAuthRequest = request
                     pendingAuthPhone = phone
+                    isNewUserRegistration = (mode == "register")
                     navController.navigate(Screen.TelegramAuth.route)
                     try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(request.botUrl)))
@@ -208,7 +225,13 @@ fun ServiceBookApp(
         }
     }
 
-    val initialRoute = remember { if (isLoggedIn) Screen.MainTab.route else Screen.Onboarding1.route }
+    val initialRoute = remember {
+        when {
+            isLoggedIn -> Screen.MainTab.route
+            pendingAuthRequest != null -> Screen.TelegramAuth.route
+            else -> Screen.Onboarding1.route
+        }
+    }
 
     NavHost(
         navController = navController,
@@ -288,6 +311,8 @@ fun ServiceBookApp(
                         }
                     },
                     onSuccess = {
+                        ServiceBookRepository.clearPendingAuth()
+                        pendingAuthRequest = null
                         if (isNewUserRegistration) {
                             isNewUserRegistration = false
                             navController.navigate(Screen.AddCar.route) {
@@ -302,12 +327,22 @@ fun ServiceBookApp(
                         }
                     },
                     onNeedProfile = {
+                        ServiceBookRepository.clearPendingAuth()
+                        pendingAuthRequest = null
                         isNewUserRegistration = false
                         navController.navigate(Screen.CheckData.route) {
                             popUpTo(Screen.TelegramAuth.route) { inclusive = true }
                         }
                     },
-                    onBack = { navController.popBackStack() }
+                    onBack = {
+                        ServiceBookRepository.clearPendingAuth()
+                        pendingAuthRequest = null
+                        if (!navController.popBackStack()) {
+                            navController.navigate(Screen.Login.route) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    }
                 )
             } else {
                 Text("Запрос авторизации не создан. Вернитесь назад и повторите попытку.")

@@ -26,10 +26,21 @@ object AuthApiClient {
     private const val READ_TIMEOUT_MS = 5_000
     private const val MAX_RESPONSE_BYTES = 64 * 1024
 
-    suspend fun createRequest(baseUrl: String, phone: String, mode: String): AuthRequest =
+    suspend fun createRequest(
+        baseUrl: String,
+        phone: String,
+        mode: String,
+        clientToken: String? = null
+    ): AuthRequest =
         withContext(Dispatchers.IO) {
             require(mode == "register" || mode == "login") { "Неизвестный сценарий авторизации" }
-            val payload = JSONObject().put("phone", phone).put("mode", mode)
+            val payload = JSONObject().apply {
+                put("phone", phone)
+                put("mode", mode)
+                if (clientToken != null) {
+                    put("client_token", clientToken)
+                }
+            }
             val json = execute(baseUrl, "/auth/requests", "POST", payload.toString())
             try {
                 AuthRequest(

@@ -22,6 +22,16 @@ enum class LoginResult {
     NEED_PROFILE
 }
 
+data class PendingAuthSession(
+    val requestId: String,
+    val botUrl: String,
+    val phone: String,
+    val mode: String,
+    val expiresIn: Int,
+    val deadlineMs: Long,
+    val clientToken: String
+)
+
 object ServiceBookRepository {
 
     private const val PREFS_NAME = "servicebook_prefs"
@@ -108,6 +118,58 @@ object ServiceBookRepository {
         val key = getPhoneKey(phone)
         if (key.isBlank()) return
         prefs.edit().remove("draft_registration_$key").apply()
+    }
+
+    fun savePendingAuth(
+        requestId: String,
+        botUrl: String,
+        phone: String,
+        mode: String,
+        expiresIn: Int,
+        clientToken: String
+    ) {
+        val prefs = sharedPrefs ?: return
+        val deadlineMs = System.currentTimeMillis() + expiresIn.coerceAtLeast(1) * 1_000L
+        prefs.edit().apply {
+            putString("pending_auth_request_id", requestId)
+            putString("pending_auth_bot_url", botUrl)
+            putString("pending_auth_phone", phone)
+            putString("pending_auth_mode", mode)
+            putInt("pending_auth_expires_in", expiresIn)
+            putLong("pending_auth_deadline_ms", deadlineMs)
+            putString("pending_auth_client_token", clientToken)
+            apply()
+        }
+    }
+
+    fun getPendingAuth(): PendingAuthSession? {
+        val prefs = sharedPrefs ?: return null
+        val requestId = prefs.getString("pending_auth_request_id", null) ?: return null
+        val deadlineMs = prefs.getLong("pending_auth_deadline_ms", 0L)
+        if (deadlineMs <= System.currentTimeMillis()) {
+            clearPendingAuth()
+            return null
+        }
+        val botUrl = prefs.getString("pending_auth_bot_url", "") ?: ""
+        val phone = prefs.getString("pending_auth_phone", "") ?: ""
+        val mode = prefs.getString("pending_auth_mode", "login") ?: "login"
+        val expiresIn = prefs.getInt("pending_auth_expires_in", 300)
+        val clientToken = prefs.getString("pending_auth_client_token", "") ?: ""
+        return PendingAuthSession(requestId, botUrl, phone, mode, expiresIn, deadlineMs, clientToken)
+    }
+
+    fun clearPendingAuth() {
+        val prefs = sharedPrefs ?: return
+        prefs.edit().apply {
+            remove("pending_auth_request_id")
+            remove("pending_auth_bot_url")
+            remove("pending_auth_phone")
+            remove("pending_auth_mode")
+            remove("pending_auth_expires_in")
+            remove("pending_auth_deadline_ms")
+            remove("pending_auth_client_token")
+            apply()
+        }
     }
 
     fun init(context: Context) {
@@ -300,24 +362,29 @@ object ServiceBookRepository {
         // NOT logged in until code is verified!
     }
 
-    fun completeRegistrationAndLogin(phone: String? = null) {
+    fun completeRegistrationAndLogin(phone: String? = null): Boolean {
         val targetPhone = phone ?: _userProfile.value.phone
         if (_userProfile.value.firstName.isBlank() && targetPhone.isNotBlank()) {
             val draft = getRegistrationDraft(targetPhone)
-            if (draft != null) {
+            if (draft != null && (draft.firstName.isNotBlank() || draft.lastName.isNotBlank())) {
                 _userProfile.value = draft
             }
+        }
+        if (_userProfile.value.firstName.isBlank()) {
+            _isLoggedIn.value = false
+            return false
         }
         _isLoggedIn.value = true
         saveCurrentAccount()
         if (targetPhone.isNotBlank()) {
             clearRegistrationDraft(targetPhone)
         }
+        return true
     }
 
-    fun completeRegistrationAndLogin(first: String, last: String, birthDate: String, phone: String) {
+    fun completeRegistrationAndLogin(first: String, last: String, birthDate: String, phone: String): Boolean {
         prepareRegistration(first, last, birthDate, phone)
-        completeRegistrationAndLogin(phone)
+        return completeRegistrationAndLogin(phone)
     }
 
     fun completeLogin(phone: String): LoginResult {

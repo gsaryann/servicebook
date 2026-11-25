@@ -138,9 +138,8 @@ fun LoginScreen(
                 onClick = {
                     if (phoneDigits.length != 10) {
                         phoneError = "Введите 10 цифр номера"
-                    } else if (!ServiceBookRepository.isPhoneRegistered(phoneDigits)) {
-                        phoneError = "Пользователь с таким номером не зарегистрирован. Нажмите «Зарегистрироваться» ниже."
                     } else {
+                        phoneError = null
                         onTelegramClick("+7$phoneDigits")
                     }
                 }
@@ -451,8 +450,8 @@ fun TelegramAuthScreen(
                 when (nextStatus) {
                     AuthRequestStatus.APPROVED -> {
                         if (isRegistration) {
-                            ServiceBookRepository.completeRegistrationAndLogin(phone)
-                            onSuccess()
+                            val success = ServiceBookRepository.completeRegistrationAndLogin(phone)
+                            if (success) onSuccess() else onNeedProfile()
                         } else {
                             when (ServiceBookRepository.completeLogin(phone)) {
                                 LoginResult.SUCCESS, LoginResult.DRAFT_RESTORED -> onSuccess()
@@ -687,7 +686,11 @@ fun CheckDataScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = if (hasYandexPhone) {
-                    "Имя и фамилию можно изменить.\nТелефон получен из Яндекса."
+                    if (savedProfile.firstName.isNotBlank()) {
+                        "Имя и фамилию можно изменить.\nТелефон получен из Яндекса."
+                    } else {
+                        "Укажите ваши данные для профиля.\nТелефон подтверждён через Telegram."
+                    }
                 } else {
                     "Имя и фамилию можно изменить.\nУкажите ваш номер телефона для сервисной книжки."
                 },

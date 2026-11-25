@@ -84,6 +84,20 @@ class RegistrationDraftTest {
     }
 
     @Test
+    fun completeRegistrationAndLoginWithBlankProfileAndNoDraftFailsAndDoesNotLogIn() {
+        val phone = "+7 (999) 000-11-22"
+        // Нет черновика и профиль пуст
+        assertNull(ServiceBookRepository.getRegistrationDraft(phone))
+        assertEquals("", ServiceBookRepository.userProfile.value.firstName)
+
+        val success = ServiceBookRepository.completeRegistrationAndLogin(phone)
+
+        assertTrue("Нельзя завершать регистрацию без заполненного профиля и черновика", !success)
+        assertTrue("Пользователь не должен быть авторизован", !ServiceBookRepository.isLoggedIn.value)
+        assertTrue("Фиктивный профиль не должен быть сохранён", !ServiceBookRepository.isPhoneRegistered(phone))
+    }
+
+    @Test
     fun cleanDeviceLoginWithoutLocalDataReturnsNeedProfileAndDoesNotCreateFictitiousProfile() {
         val phone = "+7 (999) 777-88-99"
         // На чистом устройстве нет аккаунта и нет черновика
@@ -119,6 +133,33 @@ class RegistrationDraftTest {
         assertEquals("Иванова", ServiceBookRepository.userProfile.value.lastName)
         assertTrue(ServiceBookRepository.isPhoneRegistered(phone))
         assertNull(ServiceBookRepository.getRegistrationDraft(phone))
+    }
+
+    @Test
+    fun pendingAuthSavesAndRestoresAcrossProcessDeath() {
+        val phone = "+7 (999) 111-00-11"
+        ServiceBookRepository.savePendingAuth(
+            requestId = "req_test_12345678901234567890",
+            botUrl = "https://t.me/testbot?start=sb_123",
+            phone = phone,
+            mode = "login",
+            expiresIn = 300,
+            clientToken = "client_tok_1"
+        )
+
+        // Имитируем перезапуск процесса: заново инициализируем репозиторий с тем же SharedPreferences
+        ServiceBookRepository.initForTesting(fakePrefs)
+
+        val restored = ServiceBookRepository.getPendingAuth()
+        assertNotNull("Ожидающий запрос авторизации должен восстановиться", restored)
+        assertEquals("req_test_12345678901234567890", restored?.requestId)
+        assertEquals(phone, restored?.phone)
+        assertEquals("login", restored?.mode)
+        assertEquals("client_tok_1", restored?.clientToken)
+
+        // Очищаем сессию
+        ServiceBookRepository.clearPendingAuth()
+        assertNull(ServiceBookRepository.getPendingAuth())
     }
 }
 

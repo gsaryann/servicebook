@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Iterator, Literal
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -21,6 +21,9 @@ BOT_SECRET = os.getenv("INTERNAL_BOT_SECRET", "").strip()
 REQUEST_TTL = max(60, min(int(os.getenv("AUTH_REQUEST_TTL_SECONDS", "300")), 900))
 COOLDOWN_SECONDS = 15
 STALE_REQUEST_PURGE_SECONDS = 3600
+MAX_REQUESTS_PER_MINUTE_PER_IP = 10
+
+ip_request_counts: dict[str, list[int]] = {}
 
 
 @asynccontextmanager
@@ -71,12 +74,16 @@ def init_db() -> None:
                 status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'rejected', 'expired')),
                 created_at INTEGER NOT NULL,
                 expires_at INTEGER NOT NULL,
-                telegram_user_id INTEGER
+                telegram_user_id INTEGER,
+                client_token TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_auth_requests_expiry
                 ON auth_requests(status, expires_at);
             """
         )
+        columns = [row["name"] for row in conn.execute("PRAGMA table_info(auth_requests)").fetchall()]
+        if "client_token" not in columns:
+            conn.execute("ALTER TABLE auth_requests ADD COLUMN client_token TEXT")
 
 
 def normalize_phone(value: str) -> str:
@@ -96,6 +103,7 @@ def require_bot(x_bot_secret: str | None = Header(default=None)) -> None:
 class CreateAuthRequest(BaseModel):
     phone: str = Field(min_length=10, max_length=24)
     mode: Literal["register", "login"]
+    client_token: str | None = None
 
 
 class AuthRequestOut(BaseModel):
@@ -122,9 +130,21 @@ def health() -> dict[str, str]:
 
 
 @app.post("/auth/requests", response_model=AuthRequestOut)
-def create_auth_request(payload: CreateAuthRequest) -> AuthRequestOut:
-    phone = normalize_phone(payload.phone)
+def create_auth_request(payload: CreateAuthRequest, request: Request) -> AuthRequestOut:
+    client_ip = request.client.host if request.client else "127.0.0.1"
     now = int(time.time())
+
+    history = [t for t in ip_request_counts.get(client_ip, []) if now - t < 60]
+    if len(history) >= MAX_REQUESTS_PER_MINUTE_PER_IP:
+        ip_request_counts[client_ip] = history
+        raise HTTPException(
+            status_code=429,
+            detail="Слишком много запросов. Пожалуйста, подождите минуту перед повторной попыткой."
+        )
+    history.append(now)
+    ip_request_counts[client_ip] = history
+
+    phone = normalize_phone(payload.phone)
     request_id = secrets.token_urlsafe(24)
 
     with db() as conn:
@@ -146,19 +166,30 @@ def create_auth_request(payload: CreateAuthRequest) -> AuthRequestOut:
             raise HTTPException(status_code=409, detail="Этот номер уже зарегистрирован. Выберите вход.")
 
         active_request = conn.execute(
-            "SELECT request_id, created_at, expires_at FROM auth_requests "
+            "SELECT request_id, created_at, expires_at, client_token FROM auth_requests "
             "WHERE phone = ? AND status = 'pending' ORDER BY created_at DESC",
             (phone,),
         ).fetchone()
 
         if active_request:
             if now - active_request["created_at"] < COOLDOWN_SECONDS:
-                remaining_ttl = max(1, active_request["expires_at"] - now)
-                return AuthRequestOut(
-                    request_id=active_request["request_id"],
-                    bot_url=f"https://t.me/authservicebookbot?start=sb_{active_request['request_id']}",
-                    expires_in=remaining_ttl,
+                is_same_client = bool(
+                    payload.client_token
+                    and active_request["client_token"]
+                    and secrets.compare_digest(payload.client_token, active_request["client_token"])
                 )
+                if is_same_client:
+                    remaining_ttl = max(1, active_request["expires_at"] - now)
+                    return AuthRequestOut(
+                        request_id=active_request["request_id"],
+                        bot_url=f"https://t.me/authservicebookbot?start=sb_{active_request['request_id']}",
+                        expires_in=remaining_ttl,
+                    )
+                else:
+                    raise HTTPException(
+                        status_code=429,
+                        detail="Запрос для этого номера уже отправлен. Подождите 15 секунд перед повторной попыткой.",
+                    )
             else:
                 conn.execute(
                     "UPDATE auth_requests SET status = 'expired' "
@@ -173,10 +204,10 @@ def create_auth_request(payload: CreateAuthRequest) -> AuthRequestOut:
         conn.execute(
             """
             INSERT INTO auth_requests
-                (request_id, phone, mode, status, created_at, expires_at)
-            VALUES (?, ?, ?, 'pending', ?, ?)
+                (request_id, phone, mode, status, created_at, expires_at, client_token)
+            VALUES (?, ?, ?, 'pending', ?, ?, ?)
             """,
-            (request_id, phone, request_mode, now, now + REQUEST_TTL),
+            (request_id, phone, request_mode, now, now + REQUEST_TTL, payload.client_token),
         )
 
     return AuthRequestOut(

@@ -45,10 +45,11 @@ class AuthApiClientTest {
 
     @Test
     fun createRequestPostsPhoneAndModeAndParsesResponse() = runBlocking {
-        val result = AuthApiClient.createRequest(baseUrl, "+7 (999) 123-45-67", "register")
+        val result = AuthApiClient.createRequest(baseUrl, "+7 (999) 123-45-67", "register", "token_xyz_123")
         assertEquals("/auth/requests", receivedPath.get())
         assertTrue(receivedBody.get().contains("\"phone\":\"+7 (999) 123-45-67\""))
         assertTrue(receivedBody.get().contains("\"mode\":\"register\""))
+        assertTrue(receivedBody.get().contains("\"client_token\":\"token_xyz_123\""))
         assertEquals("request_12345678901234567890", result.requestId)
         assertEquals(300, result.expiresIn)
         assertTrue(result.botUrl.startsWith("https://t.me/"))

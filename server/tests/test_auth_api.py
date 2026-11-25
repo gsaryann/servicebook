@@ -10,6 +10,7 @@ import main
 
 class AuthApiTests(unittest.TestCase):
     def setUp(self):
+        main.ip_request_counts.clear()
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.tmp.name, "auth.sqlite3")
         self.path_patcher = patch.object(main, "DB_PATH", main.Path(self.db_path))
@@ -22,8 +23,11 @@ class AuthApiTests(unittest.TestCase):
         self.path_patcher.stop()
         self.tmp.cleanup()
 
-    def create(self, phone="9991234567", mode="register"):
-        return self.client.post("/auth/requests", json={"phone": phone, "mode": mode})
+    def create(self, phone="9991234567", mode="register", client_token=None):
+        payload = {"phone": phone, "mode": mode}
+        if client_token:
+            payload["client_token"] = client_token
+        return self.client.post("/auth/requests", json=payload)
 
     def bot_approve(self, request_id, telegram_id=123, contact_user_id=123, contact_phone="+7 999 123-45-67", decision="approve"):
         return self.client.post(
@@ -109,12 +113,13 @@ class AuthApiTests(unittest.TestCase):
 
     def test_cooldown_returns_existing_request_idempotently(self):
         phone = "9998887766"
-        first = self.create(phone=phone)
+        token = "client_token_123"
+        first = self.create(phone=phone, client_token=token)
         self.assertEqual(first.status_code, 200)
         first_data = first.json()
 
-        # Повторный запрос в течение 15 секунд должен вернуть тот же request_id
-        second = self.create(phone=phone)
+        # Повторный запрос в течение 15 секунд с тем же токеном должен вернуть тот же request_id
+        second = self.create(phone=phone, client_token=token)
         self.assertEqual(second.status_code, 200)
         second_data = second.json()
         self.assertEqual(first_data["request_id"], second_data["request_id"])
@@ -179,6 +184,40 @@ class AuthApiTests(unittest.TestCase):
         with main.db() as conn:
             row = conn.execute("SELECT 1 FROM auth_requests WHERE request_id = ?", (stale_id,)).fetchone()
             self.assertIsNone(row, "Устаревшая запись должна быть удалена из базы")
+
+    def test_different_client_cannot_get_existing_request_id_within_cooldown(self):
+        phone = "9994443322"
+        alice_token = "alice_device_secret_token_12345"
+        bob_token = "bob_device_secret_token_67890"
+
+        alice_resp = self.create(phone=phone, client_token=alice_token)
+        self.assertEqual(alice_resp.status_code, 200)
+        alice_request_id = alice_resp.json()["request_id"]
+
+        # Боб пытается получить запрос для номера Алисы в течение кулдауна
+        bob_resp = self.create(phone=phone, client_token=bob_token)
+        self.assertEqual(bob_resp.status_code, 429)
+        self.assertNotIn("request_id", bob_resp.text)
+
+        # Повторный запрос от Алисы с тем же токеном возвращает существующий request_id идемпотентно
+        alice_repeat = self.create(phone=phone, client_token=alice_token)
+        self.assertEqual(alice_repeat.status_code, 200)
+        self.assertEqual(alice_repeat.json()["request_id"], alice_request_id)
+
+    def test_ip_rate_limiting_blocks_mass_creation_of_different_phones(self):
+        # Очищаем трекер лимитов для чистоты теста
+        main.ip_request_counts.clear()
+
+        # Отправляем 10 запросов с разными номерами с одного IP
+        for i in range(10):
+            phone = f"999000{i:04d}"
+            resp = self.create(phone=phone)
+            self.assertEqual(resp.status_code, 200)
+
+        # 11-й запрос с того же IP должен быть заблокирован по IP rate-limit
+        blocked = self.create(phone="9990009999")
+        self.assertEqual(blocked.status_code, 429)
+        self.assertTrue("Слишком много запросов" in blocked.text)
 
 
 if __name__ == "__main__":
