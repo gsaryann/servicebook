@@ -6,12 +6,10 @@ import urllib.parse
 import urllib.request
 
 # Токен бота от @BotFather
-BOT_TOKEN = "9164922328:AAGIUnaQnp1tTC1LLqcVQ7O75OqP3jrwJ10"
-API_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
-
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+API_URL = f"https://api.telegram.org/bot{BOT_TOKEN}" if BOT_TOKEN else ""
 # Прокси на порту 10809 (v2ray/xray HTTP proxy) для обхода блокировок РКН к api.telegram.org
-PROXY_URL = "http://127.0.0.1:10809"
-
+PROXY_URL = os.getenv("TELEGRAM_PROXY_URL", "").strip()
 # Файл сессий для хранения подтвержденных номеров и кодов
 SESSIONS_FILE = os.path.join(os.path.dirname(__file__), "auth_sessions.json")
 
@@ -90,7 +88,8 @@ def make_request(method: str, params: dict = None) -> dict:
             print("[Блокировка РКН / Ошибка 10060]: Провайдер блокирует прямое HTTPS-подключение к api.telegram.org.")
             print("👉 Решение: Убедитесь, что v2ray/xray работает на порту 10808.")
         else:
-            print(f"[Ошибка запроса {method}]: {e}")
+            # Never print exception text: urllib errors can contain the bot-token URL.
+            print(f"[Ошибка запроса {method}]: {type(e).__name__}")
         return {}
 
 def send_message(chat_id: int, text: str, reply_markup: dict = None):
@@ -104,10 +103,9 @@ def send_message(chat_id: int, text: str, reply_markup: dict = None):
     return make_request("sendMessage", payload)
 
 def run_bot():
+    if not BOT_TOKEN:
+        raise RuntimeError("BOT_TOKEN is not set. Configure it as an environment variable.")
     setup_proxy()
-    if BOT_TOKEN == "YOUR_BOT_TOKEN_HERE":
-        print("ВНИМАНИЕ: Укажите BOT_TOKEN!")
-        return
 
     print("=" * 60)
     print("ServiceBook Telegram Auth Bot запущен...")
