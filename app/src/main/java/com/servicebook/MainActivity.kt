@@ -241,7 +241,9 @@ fun ServiceBookApp(
                 onRegisterClick = { navController.navigate(Screen.Register.route) },
                 onBack = {
                     if (!navController.popBackStack()) {
-                        (context as? android.app.Activity)?.finish()
+                        navController.navigate(Screen.Onboarding1.route) {
+                            popUpTo(Screen.Login.route) { inclusive = true }
+                        }
                     }
                 }
             )
