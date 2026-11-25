@@ -35,7 +35,7 @@ Replace the Android-generated four-digit Telegram demo code with a server-verifi
 - The bot authenticates to internal endpoints with a random secret of at least 32 characters and constant-time comparison.
 - Registration requires a Telegram contact whose user_id equals the sender and whose normalized phone equals the requested phone.
 - Login requires the Telegram sender ID to match the account binding.
-- Polling must not consume the only copy of a session token on the first status request; the client exchanges an approved request for a session once, and the server stores only a token hash.
+- Status polling is read-only and repeatable; an approved request remains visibly approved until its expiry. The demo does not issue a bearer API session because vehicle and service data remain local to Android.
 - Local demo HTTP is limited to a trusted private Wi-Fi network; it is not production transport security.
 
 ## Constraints and decisions
