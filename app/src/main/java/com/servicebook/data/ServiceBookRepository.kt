@@ -387,9 +387,13 @@ object ServiceBookRepository {
                     birthDate = formattedBirth,
                     phone = cleanPhone
                 )
-                loadCarAndRecordsOnly(cleanPhone)
-                _isLoggedIn.value = true
-                saveCurrentAccount()
+                if (cleanPhone.isNotBlank() && isPhoneRegistered(cleanPhone)) {
+                    loadCarAndRecordsOnly(cleanPhone)
+                    _isLoggedIn.value = true
+                    saveCurrentAccount()
+                } else {
+                    _isLoggedIn.value = false
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()

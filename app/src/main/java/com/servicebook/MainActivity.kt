@@ -144,16 +144,22 @@ fun ServiceBookApp(
                 coroutineScope.launch {
                     ServiceBookRepository.fetchYandexProfile(token)
                     if (yandexAuthSource == "login") {
-                        val hasCar = ServiceBookRepository.car.value.brand.isNotBlank()
-                        if (hasCar) {
-                            navController.navigate(Screen.MainTab.route) {
-                                popUpTo(Screen.Login.route) { inclusive = true }
+                        val currentPhone = ServiceBookRepository.userProfile.value.phone
+                        val isRegistered = currentPhone.isNotBlank() && ServiceBookRepository.isPhoneRegistered(currentPhone)
+                        if (isRegistered) {
+                            val hasCar = ServiceBookRepository.car.value.brand.isNotBlank()
+                            if (hasCar) {
+                                navController.navigate(Screen.MainTab.route) {
+                                    popUpTo(Screen.Login.route) { inclusive = true }
+                                }
+                            } else {
+                                isNewUserRegistration = false
+                                navController.navigate(Screen.AddCar.route) {
+                                    popUpTo(Screen.Login.route) { inclusive = true }
+                                }
                             }
                         } else {
-                            isNewUserRegistration = true
-                            navController.navigate(Screen.AddCar.route) {
-                                popUpTo(Screen.Login.route) { inclusive = true }
-                            }
+                            navController.navigate(Screen.CheckData.route)
                         }
                     } else {
                         // Launched from RegisterScreen ("Заполнить через Яндекс ID"):

@@ -647,11 +647,16 @@ fun CheckDataScreen(
     var firstName by remember { mutableStateOf(savedProfile.firstName) }
     var lastName by remember { mutableStateOf(savedProfile.lastName) }
     var birthDateDigits by remember { mutableStateOf(savedProfile.birthDate.filter { it.isDigit() }) }
-    val phone = savedProfile.phone.ifBlank { "+7 (999) 123-45-67" }
+    val yandexPhoneDigits = savedProfile.phone.filter { it.isDigit() }.takeLast(10)
+    val hasYandexPhone = yandexPhoneDigits.length == 10
+    var phoneDigits by remember { mutableStateOf(if (hasYandexPhone) yandexPhoneDigits else "") }
+    var touchedPhone by remember { mutableStateOf(false) }
 
     val isFirstNameValid = ValidationUtils.isValidName(firstName)
     val isLastNameValid = ValidationUtils.isValidName(lastName)
     val isBirthDateValid = ValidationUtils.isValidDateDigits(birthDateDigits)
+    val isPhoneValid = phoneDigits.length == 10
+    val isFormValid = isFirstNameValid && isLastNameValid && isBirthDateValid && isPhoneValid
 
     Column(
         modifier = Modifier
@@ -673,7 +678,11 @@ fun CheckDataScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Имя и фамилию можно изменить.\nТелефон получен из Яндекса.",
+                text = if (hasYandexPhone) {
+                    "Имя и фамилию можно изменить.\nТелефон получен из Яндекса."
+                } else {
+                    "Имя и фамилию можно изменить.\nУкажите ваш номер телефона для сервисной книжки."
+                },
                 fontSize = 15.sp,
                 color = TextSecondary,
                 lineHeight = 22.sp
@@ -717,16 +726,39 @@ fun CheckDataScreen(
             )
             Spacer(modifier = Modifier.height(14.dp))
 
-            CustomInputField(
-                label = "Телефон · только чтение",
-                value = phone,
-                readOnly = true,
-                onValueChange = {}
-            )
+            if (hasYandexPhone) {
+                CustomInputField(
+                    label = "Телефон · получен из Яндекса",
+                    value = savedProfile.phone,
+                    readOnly = true,
+                    onValueChange = {}
+                )
+            } else {
+                CustomInputField(
+                    label = "Номер телефона *",
+                    value = phoneDigits,
+                    prefixText = "+7 ",
+                    placeholder = "(999) 000-00-00",
+                    onlyDigits = true,
+                    maxLength = 10,
+                    visualTransformation = PhoneVisualTransformation(),
+                    isError = touchedPhone && !isPhoneValid,
+                    errorMessage = "Введите 10 цифр номера телефона",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    onValueChange = {
+                        phoneDigits = it
+                        touchedPhone = true
+                    }
+                )
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "Телефон нельзя изменить в ServiceBook.\nПродолжая, принимаю условия сервиса и политику конфиденциальности.",
+                text = if (hasYandexPhone) {
+                    "Телефон нельзя изменить в ServiceBook.\nПродолжая, принимаю условия сервиса и политику конфиденциальности."
+                } else {
+                    "Продолжая, принимаю условия сервиса и политику конфиденциальности."
+                },
                 fontSize = 12.sp,
                 color = TextTertiary,
                 lineHeight = 16.sp
@@ -736,11 +768,15 @@ fun CheckDataScreen(
 
             PrimaryButton(
                 text = "Всё верно — создать аккаунт",
-                enabled = isFirstNameValid && isLastNameValid && isBirthDateValid,
+                enabled = isFormValid,
                 onClick = {
                     val fullBirth = ValidationUtils.formatDigitsToDate(birthDateDigits)
-                    ServiceBookRepository.prepareRegistration(firstName, lastName, fullBirth, phone)
-                    ServiceBookRepository.completeRegistrationAndLogin()
+                    val fullPhone = if (hasYandexPhone) {
+                        savedProfile.phone
+                    } else {
+                        "+7 (${phoneDigits.take(3)}) ${phoneDigits.drop(3).take(3)}-${phoneDigits.drop(6).take(2)}-${phoneDigits.drop(8)}"
+                    }
+                    ServiceBookRepository.completeRegistrationAndLogin(firstName, lastName, fullBirth, fullPhone)
                     onConfirm()
                 }
             )
