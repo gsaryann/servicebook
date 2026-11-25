@@ -109,7 +109,7 @@
 - [ ] **Step 1: Add a documentation test/check** that the documented environment variables and launch commands match the actual files.
 - [ ] **Step 2: Document setup**: Python installation, secret generation, copy .env.example to .env, install dependencies, start API, start bot, find PC IPv4, allow private-network firewall access, configure Android API URL, and run the demo.
 - [ ] **Step 3: Verify secret hygiene**: confirm .env, SQLite DB, session files, and Python caches are ignored; ensure no real token or secret appears in tracked files.
-- [ ] **Step 4: Run the complete Python test suites, Python compilation checks, Android unit tests, and Android debug build where the environment permits. Inspect the full branch diff and compare against the design.
+- [ ] **Step 4: Run the complete Python test suites, Python compilation checks, Android unit tests, and Android debug build through the security-fix CI workflow. Inspect the full branch diff and compare against the design.
 - [ ] **Step 5: Request a fresh code review** of the completed branch; resolve all critical/important findings.
 - [ ] **Step 6: Commit** as `docs: document local ServiceBook auth demo` and leave the branch unmerged.
 
