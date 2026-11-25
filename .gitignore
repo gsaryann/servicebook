@@ -19,5 +19,12 @@ __pycache__/
 bot/auth_sessions.json
 *.log
 
-# Sensitive
+# Secrets and local configuration
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.keystore
+secrets/
