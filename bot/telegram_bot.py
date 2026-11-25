@@ -150,7 +150,7 @@ class ServiceBookBot:
                 }
                 self._send_message(
                     chat_id,
-                    "Для регистрации ServiceBook подтвердите номер телефона кнопкой ниже. "
+                    "Подтвердите номер телефона для ServiceBook кнопкой ниже. "
                     "Отправьте именно свой контакт Telegram.",
                     keyboard,
                 )
