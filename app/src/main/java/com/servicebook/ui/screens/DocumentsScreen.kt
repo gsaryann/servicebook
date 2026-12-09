@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
 import com.servicebook.model.DocumentFilter
-import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.PrimaryButton
 import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.components.TopBarHeader
@@ -78,13 +77,10 @@ fun DocumentsScreen(
     var selectedFilter by remember { mutableStateOf(DocumentFilter.ALL) }
 
     var showAddDocSheet by remember { mutableStateOf(false) }
-    var docTitleInput by remember { mutableStateOf("") }
     var docIsReceipt by remember { mutableStateOf(true) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     fun resolveDocTitle(todayStr: String, isReceipt: Boolean): String {
-        val trimmed = docTitleInput.trim()
-        if (trimmed.isNotEmpty()) return trimmed
         return if (isReceipt) "Чек от $todayStr" else "Заказ-наряд от $todayStr"
     }
 
@@ -102,7 +98,6 @@ fun DocumentsScreen(
                 isReceipt = docIsReceipt,
                 filePath = path
             )
-            docTitleInput = ""
             showAddDocSheet = false
         }
     }
@@ -122,7 +117,6 @@ fun DocumentsScreen(
                     isReceipt = docIsReceipt,
                     filePath = res.first
                 )
-                docTitleInput = ""
                 showAddDocSheet = false
             }
         }
@@ -258,7 +252,6 @@ fun DocumentsScreen(
             text = "+ Добавить документ",
             onClick = {
                 docIsReceipt = selectedFilter != DocumentFilter.ORDERS
-                docTitleInput = ""
                 showAddDocSheet = true
             }
         )
@@ -285,7 +278,7 @@ fun DocumentsScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Выберите папку, введите название и добавьте фото",
+                    text = "Выберите папку и добавьте фото с камеры или из галереи",
                     fontSize = 14.sp,
                     color = TextSecondary
                 )
@@ -311,16 +304,6 @@ fun DocumentsScreen(
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                CustomInputField(
-                    label = "Название (необязательно)",
-                    value = docTitleInput,
-                    maxLength = 60,
-                    placeholder = if (docIsReceipt) "Например: Чек за масло" else "Например: Заказ-наряд ТО-2",
-                    onValueChange = { docTitleInput = it }
-                )
 
                 Spacer(modifier = Modifier.height(20.dp))
 
