@@ -309,131 +309,181 @@ fun DashboardScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Blue Mileage Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = NavyCard)
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                Text(
-                    text = "Текущий пробег",
-                    fontSize = 14.sp,
-                    color = Color(0xFFBAC7D5)
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = formatMileage(car.mileage),
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SurfaceWhite
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "км",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFBAC7D5),
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            inputMileage = car.mileage.toString()
-                            mileageError = false
-                            showMileageSheet = true
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Обновить",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = SurfaceWhite
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.Default.NorthEast,
-                        contentDescription = null,
-                        tint = SurfaceWhite,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        }
+        val hasCar = car.brand.isNotBlank()
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Nearest Maintenance Banner
-        if (nearestReminder != null) {
+        if (!hasCar) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onAllRemindersClick() },
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = OrangeLight)
+                    .clickable { onAddNewCarClick() },
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = NavyCard)
             ) {
-                Column(modifier = Modifier.padding(20.dp)) {
+                Column(modifier = Modifier.padding(24.dp)) {
                     Text(
-                        text = "БЛИЖАЙШЕЕ ТО",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = OrangeAccent,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = if (nearestReminder.remainingKm > 0) {
-                            "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
-                        } else {
-                            "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
-                        },
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = OrangeAccent
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = ValidationUtils.formatMaintenanceDueSubtitle(
-                            targetMileage = nearestReminder.targetMileage,
-                            targetDate = nearestReminder.targetDate,
-                            formattedMileage = formatMileage(nearestReminder.targetMileage)
-                        ),
-                        fontSize = 13.sp,
-                        color = TextSecondary
+                        text = "Гараж пуст",
+                        fontSize = 14.sp,
+                        color = Color(0xFFBAC7D5)
                     )
                     Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Добавьте автомобиль",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SurfaceWhite
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Чтобы отслеживать пробег, записывать работы и получать напоминания о ТО.",
+                        fontSize = 14.sp,
+                        color = Color(0xFFBAC7D5),
+                        lineHeight = 20.sp
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Все напоминания",
-                            fontSize = 13.sp,
+                            text = "+ Добавить авто",
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = OrangeAccent
+                            color = SurfaceWhite
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            imageVector = Icons.Default.NorthEast,
                             contentDescription = null,
-                            tint = OrangeAccent,
-                            modifier = Modifier.size(14.dp)
+                            tint = SurfaceWhite,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
             }
+        } else {
+            // Blue Mileage Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = NavyCard)
+            ) {
+                Column(modifier = Modifier.padding(24.dp)) {
+                    Text(
+                        text = "Текущий пробег",
+                        fontSize = 14.sp,
+                        color = Color(0xFFBAC7D5)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = formatMileage(car.mileage),
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SurfaceWhite
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "км",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFBAC7D5),
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                inputMileage = car.mileage.toString()
+                                mileageError = false
+                                showMileageSheet = true
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Обновить",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = SurfaceWhite
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.NorthEast,
+                            contentDescription = null,
+                            tint = SurfaceWhite,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Nearest Maintenance Banner
+            if (nearestReminder != null) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onAllRemindersClick() },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = OrangeLight)
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(
+                            text = "БЛИЖАЙШЕЕ ТО",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = OrangeAccent,
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (nearestReminder.remainingKm > 0) {
+                                "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
+                            } else {
+                                "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
+                            },
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = OrangeAccent
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = ValidationUtils.formatMaintenanceDueSubtitle(
+                                targetMileage = nearestReminder.targetMileage,
+                                targetDate = nearestReminder.targetDate,
+                                formattedMileage = formatMileage(nearestReminder.targetMileage)
+                            ),
+                            fontSize = 13.sp,
+                            color = TextSecondary
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Все напоминания",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = OrangeAccent
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = OrangeAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // + Новая запись
+            PrimaryButton(
+                text = "+ Новая запись",
+                onClick = onNewRecordClick
+            )
         }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // + Новая запись
-        PrimaryButton(
-            text = "+ Новая запись",
-            onClick = onNewRecordClick
-        )
 
         Spacer(modifier = Modifier.height(24.dp))
 
