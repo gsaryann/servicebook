@@ -34,6 +34,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,7 +91,7 @@ fun HistoryScreen(
         records.filter { it.category == selectedCategory }
     }
 
-    val totalCost = filteredRecords.sumOf { it.price }
+    val totalCost = filteredRecords.sumOf { it.price.toLong() }
 
     Column(
         modifier = Modifier
@@ -215,8 +216,9 @@ fun HistoryScreen(
                         color = Color(0xFFBAC7D5)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
+                    val formattedTotal = String.format(java.util.Locale.US, "%,d", totalCost).replace(",", " ")
                     Text(
-                        text = "${formatPrice(totalCost)} ₽",
+                        text = "$formattedTotal ₽",
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = SurfaceWhite
@@ -303,9 +305,12 @@ fun RecordDetailsScreen(
     val context = LocalContext.current
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var isDeleting by remember { mutableStateOf(false) }
 
     if (record == null) {
-        onBack()
+        LaunchedEffect(isDeleting) {
+            if (!isDeleting) onBack()
+        }
         return
     }
 
@@ -516,8 +521,9 @@ fun RecordDetailsScreen(
                 PrimaryButton(
                     text = "Удалить запись",
                     onClick = {
-                        ServiceBookRepository.deleteRecord(record.id)
+                        isDeleting = true
                         showDeleteConfirm = false
+                        ServiceBookRepository.deleteRecord(record.id)
                         onDeleted()
                     },
                     containerColor = RedDanger,
@@ -543,7 +549,7 @@ fun EditRecordScreen(
     val records by ServiceBookRepository.records.collectAsState()
     val record = records.firstOrNull { it.id == recordId }
     if (record == null) {
-        onBack()
+        LaunchedEffect(Unit) { onBack() }
         return
     }
 
@@ -575,10 +581,19 @@ fun EditRecordScreen(
                 .padding(horizontal = 24.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            val cleanMileage = mileageText.filter { it.isDigit() }.toIntOrNull() ?: 0
+            val cleanPrice = priceText.filter { it.isDigit() }.toIntOrNull() ?: 0
+            val isTitleValid = title.trim().isNotEmpty()
+            val isDateValid = com.servicebook.util.ValidationUtils.isValidDate(date)
+            val isMileageValid = cleanMileage > 0
+
             CustomInputField(
                 label = "Название работы *",
                 value = title,
+                maxLength = 60,
                 placeholder = "Например: Замена масла",
+                isError = !isTitleValid,
+                errorMessage = "Укажите название работы",
                 onValueChange = { title = it }
             )
 
@@ -609,8 +624,11 @@ fun EditRecordScreen(
             CustomInputField(
                 label = "Дата *",
                 value = date,
-                placeholder = "18.11.2026",
-                onValueChange = { date = it }
+                placeholder = "ДД.ММ.ГГГГ",
+                isError = !com.servicebook.util.ValidationUtils.isValidDate(date),
+                errorMessage = "Укажите корректную дату ДД.ММ.ГГГГ",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                onValueChange = { date = com.servicebook.util.ValidationUtils.formatDateInput(it) }
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -620,6 +638,8 @@ fun EditRecordScreen(
                 onlyDigits = true,
                 maxLength = 7,
                 suffixText = "км",
+                isError = (mileageText.filter { it.isDigit() }.toIntOrNull() ?: 0) <= 0,
+                errorMessage = "Пробег должен быть больше 0",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = { mileageText = it }
             )
@@ -639,6 +659,7 @@ fun EditRecordScreen(
             CustomInputField(
                 label = "Заметка",
                 value = note,
+                maxLength = 80,
                 placeholder = "Детали работы, артикулы...",
                 onValueChange = { note = it }
             )
@@ -648,7 +669,9 @@ fun EditRecordScreen(
 
         val cleanMileage = mileageText.filter { it.isDigit() }.toIntOrNull() ?: 0
         val cleanPrice = priceText.filter { it.isDigit() }.toIntOrNull() ?: 0
-        val canSave = title.trim().isNotEmpty() && date.trim().isNotEmpty() && cleanMileage > 0
+        val canSave = title.trim().isNotEmpty() &&
+            com.servicebook.util.ValidationUtils.isValidDate(date) &&
+            cleanMileage > 0
 
         Box(modifier = Modifier.padding(horizontal = 24.dp)) {
             PrimaryButton(

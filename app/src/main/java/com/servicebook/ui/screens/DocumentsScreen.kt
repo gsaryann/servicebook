@@ -312,7 +312,7 @@ fun DocumentViewerScreen(
     onBack: () -> Unit
 ) {
     val documents by ServiceBookRepository.documents.collectAsState()
-    val doc = documents.firstOrNull { it.id == docId } ?: documents.firstOrNull()
+    val doc = documents.firstOrNull { it.id == docId }
 
     Column(
         modifier = Modifier
@@ -328,55 +328,71 @@ fun DocumentViewerScreen(
             onBackClick = onBack
         )
 
-        Column(
-            modifier = Modifier
-                .padding(horizontal = 20.dp)
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = doc?.title ?: "Документ",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "${doc?.date ?: "Сегодня"} · ${doc?.fileSize ?: "2,1 МБ"}",
-                fontSize = 13.sp,
-                color = TextSecondary
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // REAL PHOTO OR PRESET DISPLAY
-            Card(
+        if (doc == null) {
+            Box(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .shadow(8.dp, RoundedCornerShape(16.dp)),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center
             ) {
-                UniversalImageView(
-                    filePath = doc?.filePath,
-                    drawableName = doc?.drawableResName ?: "receipt_oil",
-                    contentDescription = "Фото документа",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(380.dp)
-                        .clip(RoundedCornerShape(16.dp)),
-                    contentScale = ContentScale.Fit
+                Text(
+                    text = "Документ не найден или был удалён.",
+                    fontSize = 15.sp,
+                    color = TextSecondary
                 )
             }
+        } else {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = doc.title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${doc.date.ifBlank { "Сегодня" }} · ${doc.fileSize.ifBlank { "2,1 МБ" }}",
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-            Text(
-                text = "Документ сохранён в электронную сервисную книжку",
-                fontSize = 13.sp,
-                color = TextSecondary
-            )
+                // REAL PHOTO OR PRESET DISPLAY
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(8.dp, RoundedCornerShape(16.dp)),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+                ) {
+                    UniversalImageView(
+                        filePath = doc.filePath,
+                        drawableName = doc.drawableResName,
+                        contentDescription = "Фото документа",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(380.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "Документ сохранён в электронную сервисную книжку",
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))

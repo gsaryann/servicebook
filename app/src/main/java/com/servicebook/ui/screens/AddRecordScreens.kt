@@ -130,6 +130,7 @@ fun AddRecordStep1Screen(
     val car by ServiceBookRepository.car.collectAsState()
     var selectedIndex by remember { mutableIntStateOf(0) }
     var customTitle by remember { mutableStateOf("") }
+    var touchedCustomTitle by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -240,8 +241,14 @@ fun AddRecordStep1Screen(
                 CustomInputField(
                     label = "Название работы *",
                     value = customTitle,
+                    maxLength = 60,
                     placeholder = "Например: Замена свечей зажигания",
-                    onValueChange = { customTitle = it }
+                    isError = touchedCustomTitle && customTitle.trim().isEmpty(),
+                    errorMessage = "Укажите название работы",
+                    onValueChange = {
+                        customTitle = it
+                        touchedCustomTitle = true
+                    }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 val quickTags = listOf(
@@ -310,6 +317,7 @@ fun AddRecordStep2Screen(
     var date by remember { mutableStateOf("18.11.2026") }
     var mileageText by remember { mutableStateOf(car.mileage.toString()) }
     var priceText by remember { mutableStateOf(if (title == "Замена масла") "4650" else "") }
+    var touchedPrice by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf(if (title == "Замена масла") "масло Mobil 5W-40, 3,5 л" else "") }
 
     val isDateValid = ValidationUtils.isValidDate(date)
@@ -389,16 +397,20 @@ fun AddRecordStep2Screen(
                 onlyDigits = true,
                 maxLength = 8,
                 suffixText = "₽",
-                isError = !isPriceValid,
+                isError = touchedPrice && !isPriceValid,
                 errorMessage = "Укажите стоимость (цифры)",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                onValueChange = { priceText = it }
+                onValueChange = {
+                    priceText = it
+                    touchedPrice = true
+                }
             )
             Spacer(modifier = Modifier.height(14.dp))
 
             CustomInputField(
                 label = "Заметка (необязательно)",
                 value = note,
+                maxLength = 80,
                 placeholder = "Например: масло Mobil 5W-40, 3,5 л",
                 onValueChange = { note = it }
             )

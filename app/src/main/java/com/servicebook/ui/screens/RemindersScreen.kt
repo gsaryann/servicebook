@@ -219,10 +219,16 @@ fun RemindersScreen(
     }
 
     if (showAddReminderDialog) {
-        val parsedKm = newIntervalKm.filter { it.isDigit() }.toIntOrNull() ?: 10000
-        val parsedMonths = newIntervalMonths.filter { it.isDigit() }.toIntOrNull() ?: 12
+        val parsedKm = newIntervalKm.filter { it.isDigit() }.toIntOrNull() ?: 0
+        val parsedMonths = newIntervalMonths.filter { it.isDigit() }.toIntOrNull() ?: 0
+        val resetAndClose = {
+            newTitle = ""
+            newIntervalKm = "10000"
+            newIntervalMonths = "12"
+            showAddReminderDialog = false
+        }
         AlertDialog(
-            onDismissRequest = { showAddReminderDialog = false },
+            onDismissRequest = resetAndClose,
             containerColor = SurfaceWhite,
             shape = RoundedCornerShape(24.dp),
             title = {
@@ -238,26 +244,31 @@ fun RemindersScreen(
                     CustomInputField(
                         label = "Название *",
                         value = newTitle,
+                        maxLength = 60,
                         placeholder = "Например: Замена масла АКПП",
                         onValueChange = { newTitle = it }
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     CustomInputField(
-                        label = "Интервал (км)",
+                        label = "Интервал (км) *",
                         value = newIntervalKm,
                         onlyDigits = true,
                         maxLength = 6,
                         suffixText = "км",
+                        isError = newIntervalKm.isNotEmpty() && parsedKm <= 0,
+                        errorMessage = "Укажите интервал больше 0",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         onValueChange = { newIntervalKm = it }
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     CustomInputField(
-                        label = "Интервал (мес.)",
+                        label = "Интервал (мес.) *",
                         value = newIntervalMonths,
                         onlyDigits = true,
                         maxLength = 3,
                         suffixText = "мес.",
+                        isError = newIntervalMonths.isNotEmpty() && parsedMonths <= 0,
+                        errorMessage = "Укажите количество месяцев больше 0",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         onValueChange = { newIntervalMonths = it }
                     )
@@ -266,24 +277,21 @@ fun RemindersScreen(
             confirmButton = {
                 PrimaryButton(
                     text = "Добавить",
-                    enabled = newTitle.trim().isNotEmpty() && parsedKm > 0,
+                    enabled = newTitle.trim().isNotEmpty() && parsedKm > 0 && parsedMonths > 0,
                     onClick = {
                         ServiceBookRepository.addReminder(
                             title = newTitle.trim(),
                             intervalKm = parsedKm,
-                            intervalMonths = parsedMonths.coerceAtLeast(1)
+                            intervalMonths = parsedMonths
                         )
-                        newTitle = ""
-                        newIntervalKm = "10000"
-                        newIntervalMonths = "12"
-                        showAddReminderDialog = false
+                        resetAndClose()
                     }
                 )
             },
             dismissButton = {
                 SecondaryButton(
                     text = "Отмена",
-                    onClick = { showAddReminderDialog = false }
+                    onClick = resetAndClose
                 )
             }
         )
@@ -301,7 +309,7 @@ fun EditReminderScreen(
     val reminder = reminders.firstOrNull { it.id == reminderId }
 
     if (reminder == null) {
-        onBack()
+        androidx.compose.runtime.LaunchedEffect(Unit) { onBack() }
         return
     }
 
@@ -333,12 +341,18 @@ fun EditReminderScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
+            val parsedTargetKm = targetKm.filter { it.isDigit() }.toIntOrNull() ?: 0
+            val isTargetKmValid = parsedTargetKm > 0
+            val isTargetDateValid = targetDate.isBlank() || ValidationUtils.isValidDate(targetDate)
+
             CustomInputField(
-                label = "Напомнить на пробеге",
+                label = "Напомнить на пробеге *",
                 value = targetKm,
                 onlyDigits = true,
                 maxLength = 7,
                 suffixText = "км",
+                isError = !isTargetKmValid,
+                errorMessage = "Укажите пробег больше 0",
                 onValueChange = { targetKm = it }
             )
             Spacer(modifier = Modifier.height(14.dp))
@@ -347,6 +361,8 @@ fun EditReminderScreen(
                 label = "Или не позднее даты",
                 value = targetDate,
                 placeholder = "ДД.ММ.ГГГГ",
+                isError = !isTargetDateValid,
+                errorMessage = "Укажите корректную дату ДД.ММ.ГГГГ",
                 onValueChange = { targetDate = ValidationUtils.formatDateInput(it) }
             )
 
@@ -432,12 +448,12 @@ fun EditReminderScreen(
 
             PrimaryButton(
                 text = "Сохранить напоминание",
+                enabled = isTargetKmValid && isTargetDateValid,
                 onClick = {
-                    val km = targetKm.toIntOrNull() ?: reminder.targetMileage
                     ServiceBookRepository.updateReminder(
                         reminder.id,
-                        targetMileage = km,
-                        targetDate = targetDate,
+                        targetMileage = parsedTargetKm,
+                        targetDate = targetDate.trim(),
                         intervalKm = reminder.intervalKm,
                         intervalMonths = reminder.intervalMonths,
                         push = pushEnabled

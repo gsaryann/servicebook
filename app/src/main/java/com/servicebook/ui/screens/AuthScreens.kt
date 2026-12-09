@@ -239,8 +239,8 @@ fun RegisterScreen(
 
     val isFirstNameValid = ValidationUtils.isValidName(firstName)
     val isLastNameValid = ValidationUtils.isValidName(lastName)
-    val isBirthDateValid = ValidationUtils.isValidDateDigits(birthDateDigits)
-    val isPhoneAlreadyRegistered = phoneDigits.length == 10 && !isLoggedIn && ServiceBookRepository.isPhoneRegistered(phoneDigits)
+    val isBirthDateValid = ValidationUtils.isValidBirthDateDigits(birthDateDigits)
+    val isPhoneAlreadyRegistered = phoneDigits.length == 10 && ServiceBookRepository.isPhoneRegistered(phoneDigits)
     val isPhoneValid = phoneDigits.length == 10 && !isPhoneAlreadyRegistered
 
     val isFormValid = isFirstNameValid && isLastNameValid && isBirthDateValid && isPhoneValid && agreed
@@ -279,6 +279,7 @@ fun RegisterScreen(
                 value = firstName,
                 placeholder = "Введите ваше имя",
                 onlyLetters = true,
+                maxLength = 40,
                 isError = touchedFirstName && !isFirstNameValid,
                 errorMessage = "Минимум 2 буквы, только кириллица или латиница",
                 keyboardOptions = KeyboardOptions(
@@ -297,6 +298,7 @@ fun RegisterScreen(
                 value = lastName,
                 placeholder = "Введите вашу фамилию",
                 onlyLetters = true,
+                maxLength = 40,
                 isError = touchedLastName && !isLastNameValid,
                 errorMessage = "Минимум 2 буквы, только кириллица или латиница",
                 keyboardOptions = KeyboardOptions(
@@ -497,6 +499,13 @@ fun TelegramAuthScreen(
                     AuthRequestStatus.PENDING -> delay(1_500)
                 }
             } catch (error: Exception) {
+                if (error is com.servicebook.data.AuthApiException && (error.statusCode == 404 || error.statusCode == 410)) {
+                    status = AuthRequestStatus.EXPIRED
+                    connectionError = error.message ?: "Запрос авторизации не найден или устарел."
+                    ServiceBookRepository.clearPendingAuth()
+                    ServiceBookRepository.clearAuthAttemptToken()
+                    return@LaunchedEffect
+                }
                 connectionError = error.message ?: "Нет соединения с локальным сервером. Проверьте Wi-Fi и запущенный сервер."
                 delay(2_500)
             }
@@ -562,8 +571,9 @@ fun TelegramAuthScreen(
             }
             Spacer(modifier = Modifier.height(18.dp))
             if (status == AuthRequestStatus.PENDING) {
+                val remainingText = if (expiresIn >= 60) "${expiresIn / 60} мин." else "$expiresIn сек."
                 Text(
-                    "Запрос действует ${expiresIn / 60} мин. Не закрывайте это окно до завершения проверки.",
+                    "Запрос действует $remainingText Не закрывайте это окно до завершения проверки.",
                     fontSize = 12.sp, color = TextTertiary, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -702,11 +712,13 @@ fun CheckDataScreen(
     val hasYandexPhone = yandexPhoneDigits.length == 10
     var phoneDigits by remember { mutableStateOf(if (hasYandexPhone) yandexPhoneDigits else "") }
     var touchedPhone by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
 
     val isFirstNameValid = ValidationUtils.isValidName(firstName)
     val isLastNameValid = ValidationUtils.isValidName(lastName)
-    val isBirthDateValid = ValidationUtils.isValidDateDigits(birthDateDigits)
-    val isPhoneValid = phoneDigits.length == 10
+    val isBirthDateValid = ValidationUtils.isValidBirthDateDigits(birthDateDigits)
+    val isPhoneAlreadyRegistered = !hasYandexPhone && phoneDigits.length == 10 && ServiceBookRepository.isPhoneRegistered(phoneDigits)
+    val isPhoneValid = phoneDigits.length == 10 && !isPhoneAlreadyRegistered
     val isFormValid = isFirstNameValid && isLastNameValid && isBirthDateValid && isPhoneValid
 
     Column(
@@ -750,6 +762,7 @@ fun CheckDataScreen(
                 value = firstName,
                 placeholder = "Введите имя",
                 onlyLetters = true,
+                maxLength = 40,
                 isError = firstName.isNotBlank() && !isFirstNameValid,
                 errorMessage = "Только буквы, минимум 2 символа",
                 onValueChange = { firstName = it }
@@ -761,6 +774,7 @@ fun CheckDataScreen(
                 value = lastName,
                 placeholder = "Введите фамилию",
                 onlyLetters = true,
+                maxLength = 40,
                 isError = lastName.isNotBlank() && !isLastNameValid,
                 errorMessage = "Только буквы, минимум 2 символа",
                 onValueChange = { lastName = it }
@@ -797,8 +811,8 @@ fun CheckDataScreen(
                     onlyDigits = true,
                     maxLength = 10,
                     visualTransformation = PhoneVisualTransformation(),
-                    isError = touchedPhone && !isPhoneValid,
-                    errorMessage = "Введите 10 цифр номера телефона",
+                    isError = (touchedPhone && !isPhoneValid) || isPhoneAlreadyRegistered,
+                    errorMessage = if (isPhoneAlreadyRegistered) "Этот номер уже зарегистрирован. Войдите в аккаунт" else "Введите 10 цифр номера телефона",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     onValueChange = {
                         phoneDigits = it
@@ -823,8 +837,10 @@ fun CheckDataScreen(
 
             PrimaryButton(
                 text = "Всё верно — создать аккаунт",
-                enabled = isFormValid,
+                enabled = isFormValid && !isSubmitting,
                 onClick = {
+                    if (isSubmitting) return@PrimaryButton
+                    isSubmitting = true
                     val fullBirth = ValidationUtils.formatDigitsToDate(birthDateDigits)
                     val fullPhone = if (hasYandexPhone) {
                         savedProfile.phone

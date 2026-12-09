@@ -1,5 +1,7 @@
 package com.servicebook.ui.navigation
 
+import android.net.Uri
+
 sealed class Screen(val route: String) {
     object Onboarding1 : Screen("onboarding_1")
     object Onboarding2 : Screen("onboarding_2")
@@ -15,7 +17,8 @@ sealed class Screen(val route: String) {
 
     object AddRecordStep1 : Screen("add_record_step1")
     object AddRecordStep2 : Screen("add_record_step2/{category}/{title}") {
-        fun createRoute(category: String, title: String) = "add_record_step2/$category/$title"
+        fun createRoute(category: String, title: String) =
+            "add_record_step2/${Uri.encode(category)}/${Uri.encode(title)}"
     }
     object AddRecordStep3 : Screen("add_record_step3")
     object RecordSuccess : Screen("record_success")
@@ -33,7 +36,7 @@ sealed class Screen(val route: String) {
     }
 
     object DocumentViewer : Screen("document_viewer/{docId}") {
-        fun createRoute(docId: String) = "document_viewer/$docId"
+        fun createRoute(docId: String) = "document_viewer/${Uri.encode(docId)}"
     }
 }
 

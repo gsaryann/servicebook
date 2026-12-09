@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
@@ -83,8 +84,11 @@ fun AddCarScreen(
     var year by remember(isNewCar) { mutableStateOf(if (isEditMode) currentCar.year.toString() else "") }
     var engine by remember(isNewCar) { mutableStateOf(if (isNewCar) "" else currentCar.engine) }
     var mileage by remember(isNewCar) { mutableStateOf(if (isEditMode && currentCar.mileage > 0) currentCar.mileage.toString() else "") }
+    var touchedBrand by remember { mutableStateOf(false) }
+    var touchedModel by remember { mutableStateOf(false) }
     var touchedYear by remember { mutableStateOf(false) }
     var touchedMileage by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -113,22 +117,35 @@ fun AddCarScreen(
             val cleanMileage = mileage.filter { it.isDigit() }.toIntOrNull() ?: 0
             val isYearValid = ValidationUtils.isValidCarYear(year)
             val isMileageValid = cleanMileage > 0
-            val isBrandValid = brand.trim().length >= 2
+            val isBrandValid = ValidationUtils.isValidName(brand)
+            val isModelValid = model.trim().any { it.isLetterOrDigit() }
 
             CustomInputField(
                 label = "Марка *",
                 value = brand,
                 onlyLetters = true,
+                maxLength = 40,
                 placeholder = "Например: Lada",
-                onValueChange = { brand = it }
+                isError = touchedBrand && !isBrandValid,
+                errorMessage = "Укажите марку (минимум 2 буквы)",
+                onValueChange = {
+                    brand = it
+                    touchedBrand = true
+                }
             )
             Spacer(modifier = Modifier.height(14.dp))
 
             CustomInputField(
                 label = "Модель *",
                 value = model,
+                maxLength = 40,
                 placeholder = "Например: Granta",
-                onValueChange = { model = it }
+                isError = touchedModel && !isModelValid,
+                errorMessage = "Укажите модель автомобиля",
+                onValueChange = {
+                    model = it
+                    touchedModel = true
+                }
             )
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -151,6 +168,7 @@ fun AddCarScreen(
             CustomInputField(
                 label = "Двигатель",
                 value = engine,
+                maxLength = 60,
                 placeholder = "Например: 1.6 л · бензин · 87 л.с.",
                 onValueChange = { engine = it }
             )
@@ -183,8 +201,10 @@ fun AddCarScreen(
 
             PrimaryButton(
                 text = "Сохранить автомобиль",
-                enabled = isBrandValid && isYearValid && isMileageValid,
+                enabled = isBrandValid && isModelValid && isYearValid && isMileageValid && !isSaving,
                 onClick = {
+                    if (isSaving) return@PrimaryButton
+                    isSaving = true
                     if (isNewCar) {
                         ServiceBookRepository.addNewCar(brand, model, cleanYear, engine, cleanMileage)
                     } else {
@@ -248,7 +268,9 @@ fun DashboardScreen(
                         text = if (car.brand.isNotBlank()) "${car.brand} ${car.model}" else "Мой автомобиль",
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
@@ -366,7 +388,11 @@ fun DashboardScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "${nearestReminder.title} через ${nearestReminder.remainingKm} км",
+                        text = if (nearestReminder.remainingKm > 0) {
+                            "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
+                        } else {
+                            "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
+                        },
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = OrangeAccent
@@ -541,7 +567,7 @@ fun DashboardScreen(
                                 .clip(RoundedCornerShape(20.dp))
                                 .clickable {
                                     val base = if (parsedMileage > 0) parsedMileage else car.mileage
-                                    inputMileage = (base + delta).toString()
+                                    inputMileage = (base + delta).coerceAtMost(9_999_999).toString()
                                     mileageError = false
                                 }
                         ) {

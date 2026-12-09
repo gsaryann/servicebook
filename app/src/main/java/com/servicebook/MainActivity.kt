@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -113,10 +114,10 @@ fun ServiceBookApp(
             pendingSession = ServiceBookRepository.getPendingAuth()
         )
     }
-    var isNewUserRegistration by remember { mutableStateOf(initialState.isNewUserRegistration) }
-    var yandexAuthSource by remember { mutableStateOf("login") }
+    var isNewUserRegistration by rememberSaveable { mutableStateOf(initialState.isNewUserRegistration) }
+    var yandexAuthSource by rememberSaveable { mutableStateOf("login") }
     var pendingAuthRequest by remember { mutableStateOf(initialState.pendingAuthRequest) }
-    var pendingAuthPhone by remember { mutableStateOf(initialState.pendingAuthPhone) }
+    var pendingAuthPhone by rememberSaveable { mutableStateOf(initialState.pendingAuthPhone) }
     var authStartError by remember { mutableStateOf<String?>(null) }
     var isAuthStarting by remember { mutableStateOf(false) }
 
@@ -160,8 +161,13 @@ fun ServiceBookApp(
                 val token = result.token.value
                 ServiceBookRepository.saveYandexAccessToken(token)
                 ServiceBookRepository.saveAuthProvider("yandex")
+                authStartError = null
                 coroutineScope.launch {
-                    ServiceBookRepository.fetchYandexProfile(token)
+                    val fetched = ServiceBookRepository.fetchYandexProfile(token)
+                    if (!fetched) {
+                        authStartError = "Не удалось загрузить профиль Яндекс ID. Проверьте подключение к интернету."
+                        return@launch
+                    }
                     if (yandexAuthSource == "login") {
                         val currentPhone = ServiceBookRepository.userProfile.value.phone
                         val isRegistered = currentPhone.isNotBlank() && ServiceBookRepository.isPhoneRegistered(currentPhone)
@@ -169,12 +175,12 @@ fun ServiceBookApp(
                             val hasCar = ServiceBookRepository.car.value.brand.isNotBlank()
                             if (hasCar) {
                                 navController.navigate(Screen.MainTab.route) {
-                                    popUpTo(Screen.Login.route) { inclusive = true }
+                                    popUpTo(0) { inclusive = true }
                                 }
                             } else {
                                 isNewUserRegistration = false
                                 navController.navigate(Screen.AddCar.route) {
-                                    popUpTo(Screen.Login.route) { inclusive = true }
+                                    popUpTo(0) { inclusive = true }
                                 }
                             }
                         } else {
@@ -187,10 +193,10 @@ fun ServiceBookApp(
                 }
             }
             is YandexAuthResult.Failure -> {
-                // Ignore failure
+                authStartError = "Не удалось войти через Яндекс ID. Попробуйте ещё раз."
             }
             is YandexAuthResult.Cancelled -> {
-                // User cancelled
+                authStartError = "Вход через Яндекс ID отменён."
             }
         }
     }
@@ -209,19 +215,26 @@ fun ServiceBookApp(
                     .firstOrNull { it.startsWith("access_token=") }
                     ?.substringAfter("access_token=")
 
+                onDeepLinkConsumed()
                 if (!token.isNullOrBlank()) {
                     ServiceBookRepository.saveYandexAccessToken(token)
                     ServiceBookRepository.saveAuthProvider("yandex")
-                    ServiceBookRepository.fetchYandexProfile(token)
-                    onDeepLinkConsumed()
-                    val hasCar = ServiceBookRepository.car.value.brand.isNotBlank()
-                    if (hasCar) {
+                    val fetched = ServiceBookRepository.fetchYandexProfile(token)
+                    if (!fetched) {
+                        authStartError = "Не удалось загрузить профиль Яндекс ID. Проверьте подключение к интернету."
+                        return@LaunchedEffect
+                    }
+                    val currentPhone = ServiceBookRepository.userProfile.value.phone
+                    val isRegistered = currentPhone.isNotBlank() && ServiceBookRepository.isPhoneRegistered(currentPhone)
+                    if (!isRegistered) {
+                        navController.navigate(Screen.CheckData.route)
+                    } else if (ServiceBookRepository.car.value.brand.isNotBlank()) {
                         navController.navigate(Screen.MainTab.route) {
-                            popUpTo(Screen.Login.route) { inclusive = true }
+                            popUpTo(0) { inclusive = true }
                         }
                     } else {
                         navController.navigate(Screen.AddCar.route) {
-                            popUpTo(Screen.Login.route) { inclusive = true }
+                            popUpTo(0) { inclusive = true }
                         }
                     }
                 }
@@ -256,10 +269,14 @@ fun ServiceBookApp(
                 isTelegramLoading = isAuthStarting,
                 telegramError = authStartError,
                 onYandexClick = {
+                    authStartError = null
                     yandexAuthSource = "login"
                     yandexLauncher.launch(YandexAuthLoginOptions())
                 },
-                onRegisterClick = { navController.navigate(Screen.Register.route) },
+                onRegisterClick = {
+                    authStartError = null
+                    navController.navigate(Screen.Register.route)
+                },
                 onBack = {
                     if (!navController.popBackStack()) {
                         navController.navigate(Screen.Onboarding1.route) {
@@ -285,10 +302,13 @@ fun ServiceBookApp(
                 onRegistered = {
                     isNewUserRegistration = true
                     navController.navigate(Screen.AddCar.route) {
-                        popUpTo(Screen.Register.route) { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 },
-                onBack = { navController.popBackStack() }
+                onBack = {
+                    authStartError = null
+                    navController.popBackStack()
+                }
             )
         }
 
@@ -328,13 +348,13 @@ fun ServiceBookApp(
                         if (isNewUserRegistration) {
                             isNewUserRegistration = false
                             navController.navigate(Screen.AddCar.route) {
-                                popUpTo(Screen.TelegramAuth.route) { inclusive = true }
+                                popUpTo(0) { inclusive = true }
                             }
                         } else {
                             val hasCar = ServiceBookRepository.car.value.brand.isNotBlank()
                             val dest = if (hasCar) Screen.MainTab.route else Screen.AddCar.route
                             navController.navigate(dest) {
-                                popUpTo(Screen.TelegramAuth.route) { inclusive = true }
+                                popUpTo(0) { inclusive = true }
                             }
                         }
                     },
@@ -385,13 +405,26 @@ fun ServiceBookApp(
         }
 
         composable(Screen.AddCar.route) {
+            val fromMainTab = navController.previousBackStackEntry?.destination?.route == Screen.MainTab.route
             AddCarScreen(
                 onCarSaved = {
-                    navController.navigate(Screen.MainTab.route) {
-                        popUpTo(Screen.Login.route) { inclusive = true }
+                    if (fromMainTab) {
+                        navController.popBackStack()
+                    } else {
+                        navController.navigate(Screen.MainTab.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
                     }
                 },
-                onBack = { navController.popBackStack() }
+                onBack = {
+                    if (fromMainTab) {
+                        navController.popBackStack()
+                    } else {
+                        navController.navigate(Screen.MainTab.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                }
             )
         }
 
@@ -511,7 +544,7 @@ fun ServiceBookApp(
                     navController.navigate(Screen.AddRecordStep3.route)
                 },
                 onBack = { navController.popBackStack() },
-                onCancel = { navController.navigate(Screen.MainTab.route) }
+                onCancel = { navController.popBackStack(Screen.MainTab.route, inclusive = false) }
             )
         }
 
@@ -527,7 +560,7 @@ fun ServiceBookApp(
                     navController.navigate(Screen.RecordSuccess.route)
                 },
                 onBack = { navController.popBackStack() },
-                onCancel = { navController.navigate(Screen.MainTab.route) }
+                onCancel = { navController.popBackStack(Screen.MainTab.route, inclusive = false) }
             )
         }
 

@@ -669,7 +669,7 @@ object ServiceBookRepository {
         } catch (_: Exception) {}
     }
 
-    suspend fun fetchYandexProfile(token: String) = withContext(Dispatchers.IO) {
+    suspend fun fetchYandexProfile(token: String): Boolean = withContext(Dispatchers.IO) {
         try {
             val url = java.net.URL("https://login.yandex.ru/info?format=json")
             val conn = url.openConnection() as java.net.HttpURLConnection
@@ -726,11 +726,24 @@ object ServiceBookRepository {
                     _isLoggedIn.value = true
                     saveCurrentAccount()
                 } else {
+                    _cars.value = emptyList()
+                    _activeCarId.value = "car-1"
+                    allRecords = mutableListOf()
+                    allReminders = mutableListOf()
+                    allDocuments = mutableListOf()
+                    _car.value = Car("", "", 0, "", 0)
+                    _records.value = emptyList()
+                    _reminders.value = emptyList()
+                    _documents.value = emptyList()
                     _isLoggedIn.value = false
                 }
+                true
+            } else {
+                false
             }
         } catch (e: Exception) {
             e.printStackTrace()
+            false
         }
     }
 
@@ -803,11 +816,15 @@ object ServiceBookRepository {
 
     fun updateMileage(mileage: Int) {
         val activeId = _activeCarId.value
-        _cars.value = _cars.value.map { c ->
-            if (c.id == activeId) c.copy(mileage = mileage) else c
+        if (_cars.value.isEmpty()) {
+            _car.update { it.copy(mileage = mileage) }
+        } else {
+            _cars.value = _cars.value.map { c ->
+                if (c.id == activeId) c.copy(mileage = mileage) else c
+            }
+            recalcRemindersForCar(activeId, mileage, createIfEmpty = _car.value.brand.isNotBlank() && mileage > 0)
+            syncActiveCarFlows()
         }
-        recalcRemindersForCar(activeId, mileage, createIfEmpty = _car.value.brand.isNotBlank() && mileage > 0)
-        syncActiveCarFlows()
         saveCurrentAccount()
     }
 
@@ -1007,6 +1024,9 @@ object ServiceBookRepository {
 
     fun deleteDocument(docId: String) {
         allDocuments.removeAll { it.id == docId }
+        allRecords = allRecords.map { rec ->
+            if (rec.receiptDocId == docId) rec.copy(receiptDocId = null) else rec
+        }.toMutableList()
         syncActiveCarFlows()
         saveCurrentAccount()
     }
@@ -1018,8 +1038,24 @@ object ServiceBookRepository {
 
     fun logout() {
         _isLoggedIn.value = false
+        _userProfile.value = UserProfile("", "", "", "")
+        _cars.value = emptyList()
+        _activeCarId.value = "car-1"
+        allRecords = mutableListOf()
+        allReminders = mutableListOf()
+        allDocuments = mutableListOf()
+        _car.value = Car("", "", 0, "", 0)
+        _records.value = emptyList()
+        _reminders.value = emptyList()
+        _documents.value = emptyList()
+        _notificationsEnabled.value = true
+        clearPendingAuth()
+        clearAuthAttemptToken()
         sharedPrefs?.edit()?.apply {
             putBoolean(KEY_IS_LOGGED_IN, false)
+            remove(KEY_AUTH_SESSION_TOKEN)
+            remove(KEY_YANDEX_ACCESS_TOKEN)
+            remove(KEY_AUTH_PROVIDER)
             apply()
         }
     }

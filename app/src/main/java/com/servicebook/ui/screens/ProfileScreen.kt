@@ -103,20 +103,28 @@ fun ProfileScreen(
 
         val isFirstNameValid = ValidationUtils.isValidName(firstName)
         val isLastNameValid = ValidationUtils.isValidName(lastName)
-        val isBirthDateValid = birthDateDigits.isEmpty() || ValidationUtils.isValidDateDigits(birthDateDigits)
+        val isBirthDateValid = birthDateDigits.isEmpty() || ValidationUtils.isValidBirthDateDigits(birthDateDigits)
+
+        fun saveProfileIfAllValid(first: String, last: String, birthDigits: String) {
+            if (ValidationUtils.isValidName(first) &&
+                ValidationUtils.isValidName(last) &&
+                (birthDigits.isEmpty() || ValidationUtils.isValidBirthDateDigits(birthDigits))
+            ) {
+                val fullBirth = if (birthDigits.isEmpty()) "" else ValidationUtils.formatDigitsToDate(birthDigits)
+                ServiceBookRepository.updateUserProfile(first.trim(), last.trim(), fullBirth)
+            }
+        }
 
         CustomInputField(
             label = "Имя · можно изменить",
             value = firstName,
             onlyLetters = true,
+            maxLength = 40,
             isError = !isFirstNameValid,
             errorMessage = "Только буквы, минимум 2 символа",
             onValueChange = {
                 firstName = it
-                if (ValidationUtils.isValidName(it)) {
-                    val fullBirth = ValidationUtils.formatDigitsToDate(birthDateDigits)
-                    ServiceBookRepository.updateUserProfile(it, lastName, fullBirth)
-                }
+                saveProfileIfAllValid(it, lastName, birthDateDigits)
             }
         )
         Spacer(modifier = Modifier.height(12.dp))
@@ -125,14 +133,12 @@ fun ProfileScreen(
             label = "Фамилия · можно изменить",
             value = lastName,
             onlyLetters = true,
+            maxLength = 40,
             isError = !isLastNameValid,
             errorMessage = "Только буквы, минимум 2 символа",
             onValueChange = {
                 lastName = it
-                if (ValidationUtils.isValidName(it)) {
-                    val fullBirth = ValidationUtils.formatDigitsToDate(birthDateDigits)
-                    ServiceBookRepository.updateUserProfile(firstName, it, fullBirth)
-                }
+                saveProfileIfAllValid(firstName, it, birthDateDigits)
             }
         )
         Spacer(modifier = Modifier.height(12.dp))
@@ -145,14 +151,11 @@ fun ProfileScreen(
             maxLength = 8,
             visualTransformation = DateVisualTransformation(),
             isError = !isBirthDateValid,
-            errorMessage = "Формат ДД.ММ.ГГГГ (например, 15051995)",
+            errorMessage = "Корректная дата ДД.ММ.ГГГГ (не в будущем)",
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
             onValueChange = {
                 birthDateDigits = it
-                if (ValidationUtils.isValidDateDigits(it)) {
-                    val fullBirth = ValidationUtils.formatDigitsToDate(it)
-                    ServiceBookRepository.updateUserProfile(firstName, lastName, fullBirth)
-                }
+                saveProfileIfAllValid(firstName, lastName, it)
             }
         )
         Spacer(modifier = Modifier.height(12.dp))

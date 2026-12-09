@@ -99,10 +99,12 @@ object ValidationUtils {
         if (day !in 1..31) return false
         if (year !in 1900..2035) return false
 
-        if (month == 2 && day > 29) return false
-        if (month in listOf(4, 6, 9, 11) && day > 30) return false
-
-        return true
+        val maxDays = when (month) {
+            2 -> if ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0) 29 else 28
+            4, 6, 9, 11 -> 30
+            else -> 31
+        }
+        return day <= maxDays
     }
 
     fun isValidDateDigits(rawDigits: String): Boolean {
@@ -113,8 +115,26 @@ object ValidationUtils {
         if (month !in 1..12) return false
         if (day !in 1..31) return false
         if (year !in 1900..2035) return false
-        if (month == 2 && day > 29) return false
-        if (month in listOf(4, 6, 9, 11) && day > 30) return false
+        val maxDays = when (month) {
+            2 -> if ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0) 29 else 28
+            4, 6, 9, 11 -> 30
+            else -> 31
+        }
+        return day <= maxDays
+    }
+
+    fun isValidBirthDateDigits(rawDigits: String): Boolean {
+        if (!isValidDateDigits(rawDigits)) return false
+        val day = rawDigits.substring(0, 2).toInt()
+        val month = rawDigits.substring(2, 4).toInt()
+        val year = rawDigits.substring(4, 8).toInt()
+        val now = java.util.Calendar.getInstance()
+        val curYear = now.get(java.util.Calendar.YEAR)
+        val curMonth = now.get(java.util.Calendar.MONTH) + 1
+        val curDay = now.get(java.util.Calendar.DAY_OF_MONTH)
+        if (year > curYear) return false
+        if (year == curYear && month > curMonth) return false
+        if (year == curYear && month == curMonth && day > curDay) return false
         return true
     }
 
@@ -125,11 +145,13 @@ object ValidationUtils {
     }
 
     /**
-     * Validates name / surname: length >= 2, only letters.
+     * Validates name / surname: length >= 2, at least 2 letters, only letters/spaces/hyphens.
      */
     fun isValidName(name: String): Boolean {
         val trimmed = name.trim()
-        return trimmed.length >= 2 && trimmed.all { it.isLetter() || it == ' ' || it == '-' }
+        return trimmed.length >= 2 &&
+            trimmed.count { it.isLetter() } >= 2 &&
+            trimmed.all { it.isLetter() || it == ' ' || it == '-' }
     }
 
     /**
