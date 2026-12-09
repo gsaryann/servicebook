@@ -49,10 +49,16 @@ object ImageUtils {
     /**
      * Copies a gallery-selected Uri stream to internal storage and returns Pair(absoluteFilePath, fileSizeFormatted).
      */
-    fun saveUriToFile(context: Context, uri: Uri, prefix: String = "doc"): Pair<String, String>? {
+    fun saveUriToFile(
+        context: Context,
+        uri: Uri,
+        prefix: String = "doc",
+        extension: String = "jpg"
+    ): Pair<String, String>? {
         return try {
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val fileName = "${prefix}_$timeStamp.jpg"
+            val safeExt = extension.trimStart('.').ifBlank { "jpg" }
+            val fileName = "${prefix}_$timeStamp.$safeExt"
             val file = File(context.filesDir, fileName)
 
             context.contentResolver.openInputStream(uri)?.use { input ->

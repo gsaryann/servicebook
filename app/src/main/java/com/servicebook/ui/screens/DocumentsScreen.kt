@@ -1,7 +1,12 @@
 package com.servicebook.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +120,26 @@ fun DocumentsScreen(
                 ServiceBookRepository.addDocument(
                     title = resolveDocTitle(todayStr, docIsReceipt),
                     format = "JPG",
+                    size = res.second,
+                    isReceipt = docIsReceipt,
+                    filePath = res.first
+                )
+                showAddDocSheet = false
+            }
+        }
+    }
+
+    // PDF File Picker for Documents
+    val pickDocPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val res = ImageUtils.saveUriToFile(context, uri, "doc_pdf", "pdf")
+            if (res != null) {
+                val todayStr = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
+                ServiceBookRepository.addDocument(
+                    title = resolveDocTitle(todayStr, docIsReceipt),
+                    format = "PDF",
                     size = res.second,
                     isReceipt = docIsReceipt,
                     filePath = res.first
@@ -326,6 +353,15 @@ fun DocumentsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 SecondaryButton(
+                    text = "Выбрать PDF-файл",
+                    onClick = {
+                        pickDocPdfLauncher.launch(arrayOf("application/pdf"))
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                SecondaryButton(
                     text = "Отмена",
                     onClick = { showAddDocSheet = false }
                 )
@@ -395,24 +431,30 @@ fun DocumentViewerScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // REAL PHOTO OR PRESET DISPLAY
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(8.dp, RoundedCornerShape(16.dp)),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
-                ) {
-                    UniversalImageView(
-                        filePath = doc.filePath,
-                        drawableName = doc.drawableResName,
-                        contentDescription = "Фото документа",
+                // REAL PHOTO, PDF, OR PRESET DISPLAY
+                val isPdf = doc.fileFormat.equals("PDF", ignoreCase = true) ||
+                    doc.filePath?.endsWith(".pdf", ignoreCase = true) == true
+                if (isPdf) {
+                    PdfInlinePreview(filePath = doc.filePath)
+                } else {
+                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(380.dp)
-                            .clip(RoundedCornerShape(16.dp)),
-                        contentScale = ContentScale.Fit
-                    )
+                            .shadow(8.dp, RoundedCornerShape(16.dp)),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+                    ) {
+                        UniversalImageView(
+                            filePath = doc.filePath,
+                            drawableName = doc.drawableResName,
+                            contentDescription = "Фото документа",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(380.dp)
+                                .clip(RoundedCornerShape(16.dp)),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -432,6 +474,87 @@ fun DocumentViewerScreen(
                 text = "Закрыть",
                 onClick = onBack
             )
+        }
+    }
+}
+
+@Composable
+private fun PdfInlinePreview(filePath: String?) {
+    val pages = remember(filePath) {
+        if (filePath.isNullOrBlank()) return@remember emptyList<Bitmap>()
+        val file = File(filePath)
+        if (!file.exists()) return@remember emptyList<Bitmap>()
+        val rendered = mutableListOf<Bitmap>()
+        var pfd: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
+        try {
+            pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            renderer = PdfRenderer(pfd)
+            val limit = renderer.pageCount.coerceAtMost(10)
+            for (i in 0 until limit) {
+                renderer.openPage(i).use { page ->
+                    val width = (page.width * 2).coerceIn(600, 1440)
+                    val height = (page.height.toFloat() / page.width.coerceAtLeast(1) * width).toInt().coerceAtLeast(1)
+                    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    Canvas(bmp).drawColor(android.graphics.Color.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    rendered.add(bmp)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        } finally {
+            try { renderer?.close() } catch (_: Exception) {}
+            try { pfd?.close() } catch (_: Exception) {}
+        }
+        rendered
+    }
+
+    if (pages.isEmpty()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Не удалось открыть PDF-файл.",
+                    fontSize = 14.sp,
+                    color = TextSecondary
+                )
+            }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            pages.forEachIndexed { index, bitmap ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(4.dp, RoundedCornerShape(14.dp)),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = "Страница ${index + 1}",
+                            modifier = Modifier.fillMaxWidth(),
+                            contentScale = ContentScale.FillWidth
+                        )
+                        if (pages.size > 1) {
+                            Text(
+                                text = "Страница ${index + 1} из ${pages.size}",
+                                fontSize = 12.sp,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
