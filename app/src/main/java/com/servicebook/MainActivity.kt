@@ -98,15 +98,15 @@ fun ServiceBookApp(
 
     val navController = rememberNavController()
     val isLoggedIn by ServiceBookRepository.isLoggedIn.collectAsState()
-    var currentBottomTab by remember { mutableStateOf(BottomTab.DASHBOARD) }
+    var currentBottomTab by rememberSaveable { mutableStateOf(BottomTab.DASHBOARD) }
 
     // State for temporary add-record wizard
-    var tempCategory by remember { mutableStateOf("Масло") }
-    var tempTitle by remember { mutableStateOf("Замена масла") }
-    var tempDate by remember { mutableStateOf("18 ноября 2026") }
-    var tempMileage by remember { mutableIntStateOf(112400) }
-    var tempPrice by remember { mutableIntStateOf(4650) }
-    var tempNote by remember { mutableStateOf("Масло Mobil 5W-40, 3,5 л") }
+    var tempCategory by rememberSaveable { mutableStateOf("Масло") }
+    var tempTitle by rememberSaveable { mutableStateOf("Замена масла") }
+    var tempDate by rememberSaveable { mutableStateOf("18 ноября 2026") }
+    var tempMileage by rememberSaveable { mutableIntStateOf(112400) }
+    var tempPrice by rememberSaveable { mutableIntStateOf(4650) }
+    var tempNote by rememberSaveable { mutableStateOf("Масло Mobil 5W-40, 3,5 л") }
     var historyDeletedToast by remember { mutableStateOf<String?>(null) }
     val initialState = remember {
         resolveInitialAuthState(
