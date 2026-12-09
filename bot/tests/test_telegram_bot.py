@@ -2,7 +2,7 @@ import unittest
 import urllib.request
 from unittest.mock import Mock
 
-from telegram_bot import ServiceBookBot
+from telegram_bot import ApiError, ServiceBookBot
 
 
 class BotHandlerTests(unittest.TestCase):
@@ -157,6 +157,18 @@ class BotHandlerTests(unittest.TestCase):
         approval_calls = [call for call in self.api.call_args_list if call.args[0] == "POST"]
         self.assertEqual(approval_calls[0].args[1], "/internal/auth/approve")
         self.assertEqual(approval_calls[0].args[2]["telegram_user_id"], 123)
+
+    def test_clears_pending_contact_when_request_deleted_404(self):
+        self.bot.pending_contacts[123] = "abcde12345_abcdefghij"
+        self.api.side_effect = ApiError(404, "Запрос не найден")
+        self.bot.process_update({
+            "message": {
+                "from": {"id": 123},
+                "chat": {"id": 123},
+                "contact": {"user_id": 123, "phone_number": "+79991234567"},
+            }
+        })
+        self.assertNotIn(123, self.bot.pending_contacts)
 
 
 if __name__ == "__main__":

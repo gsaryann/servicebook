@@ -219,17 +219,22 @@ class ServiceBookBot:
             self._send_message(chat_id, "Telegram не передал номер телефона. Попробуйте ещё раз.")
             return
 
-        result = self.api_request(
-            "POST",
-            "/internal/auth/approve",
-            {
-                "request_id": request_id,
-                "telegram_user_id": sender_id,
-                "contact_user_id": contact.get("user_id"),
-                "contact_phone": phone,
-                "decision": "approve",
-            },
-        )
+        try:
+            result = self.api_request(
+                "POST",
+                "/internal/auth/approve",
+                {
+                    "request_id": request_id,
+                    "telegram_user_id": sender_id,
+                    "contact_user_id": contact.get("user_id"),
+                    "contact_phone": phone,
+                    "decision": "approve",
+                },
+            )
+        except ApiError as error:
+            if error.status_code in (404, 410):
+                self.pending_contacts.pop(chat_id, None)
+            raise
         if result.get("status") == "approved":
             self.pending_contacts.pop(chat_id, None)
             self._send_message(
@@ -247,7 +252,13 @@ class ServiceBookBot:
             return
 
         decision, request_id = match.groups()
-        request = self.api_request("GET", f"/internal/auth/requests/{request_id}", None)
+        chat_id = callback.get("message", {}).get("chat", {}).get("id")
+        try:
+            request = self.api_request("GET", f"/internal/auth/requests/{request_id}", None)
+        except ApiError as error:
+            if error.status_code in (404, 410) and chat_id:
+                self.pending_contacts.pop(chat_id, None)
+            raise
         if request.get("mode") != "login" or request.get("known_telegram_user_id") != sender_id:
             self.telegram_request(
                 "answerCallbackQuery",

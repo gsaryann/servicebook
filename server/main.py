@@ -1,8 +1,10 @@
 """Local ServiceBook Telegram authentication API for classroom demonstrations."""
 from __future__ import annotations
 
+import hashlib
 import os
 import secrets
+import shutil
 import sqlite3
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -17,8 +19,10 @@ BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "servicebook_auth.sqlite3")))
+USER_FILES_DIR = Path(os.getenv("USER_FILES_DIR", str(BASE_DIR / "user_files")))
 BOT_SECRET = os.getenv("INTERNAL_BOT_SECRET", "").strip()
 REQUEST_TTL = max(60, min(int(os.getenv("AUTH_REQUEST_TTL_SECONDS", "300")), 900))
+SESSION_TTL = max(300, int(os.getenv("SESSION_TTL_SECONDS", str(30 * 24 * 3600))))
 COOLDOWN_SECONDS = 15
 STALE_REQUEST_PURGE_SECONDS = 3600
 MAX_REQUESTS_PER_MINUTE_PER_IP = 10
@@ -33,6 +37,7 @@ async def lifespan(_: FastAPI):
             "Set INTERNAL_BOT_SECRET to a random value of at least 32 characters in server/.env"
         )
     init_db()
+    _purge_trash()
     yield
 
 
@@ -75,15 +80,27 @@ def init_db() -> None:
                 created_at INTEGER NOT NULL,
                 expires_at INTEGER NOT NULL,
                 telegram_user_id INTEGER,
-                client_token TEXT
+                client_token TEXT,
+                session_issued INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_auth_requests_expiry
                 ON auth_requests(status, expires_at);
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                phone TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                FOREIGN KEY(phone) REFERENCES users(phone) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_sessions_phone
+                ON sessions(phone);
             """
         )
         columns = [row["name"] for row in conn.execute("PRAGMA table_info(auth_requests)").fetchall()]
         if "client_token" not in columns:
             conn.execute("ALTER TABLE auth_requests ADD COLUMN client_token TEXT")
+        if "session_issued" not in columns:
+            conn.execute("ALTER TABLE auth_requests ADD COLUMN session_issued INTEGER NOT NULL DEFAULT 0")
 
 
 def normalize_phone(value: str) -> str:
@@ -98,6 +115,64 @@ def normalize_phone(value: str) -> str:
 def require_bot(x_bot_secret: str | None = Header(default=None)) -> None:
     if not x_bot_secret or not secrets.compare_digest(x_bot_secret, BOT_SECRET):
         raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _extract_bearer_token(authorization: str | None = Header(default=None)) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Требуется авторизация")
+    token = authorization[7:].strip()
+    if len(token) < 16:
+        raise HTTPException(status_code=401, detail="Некорректный токен авторизации")
+    return token
+
+
+def _stage_user_files_for_deletion(phone: str) -> Path | None:
+    """Atomically move user's server-side directory into .trash staging area."""
+    base = USER_FILES_DIR.resolve()
+    user_dir = (base / hashlib.sha256(phone.encode("utf-8")).hexdigest()).resolve()
+    if user_dir.parent != base:
+        raise RuntimeError("Invalid user files path")
+    if not user_dir.exists():
+        return None
+    trash_root = (base / ".trash").resolve()
+    trash_root.mkdir(parents=True, exist_ok=True)
+    staged_dir = (trash_root / f"{user_dir.name}_{secrets.token_hex(8)}").resolve()
+    if staged_dir.parent != trash_root:
+        raise RuntimeError("Invalid staged path")
+    os.replace(user_dir, staged_dir)
+    return staged_dir
+
+
+def _restore_staged_user_files(phone: str, staged_dir: Path | None) -> None:
+    """Restore staged directory back to user_dir if DB transaction fails."""
+    if staged_dir is None or not staged_dir.exists():
+        return
+    base = USER_FILES_DIR.resolve()
+    user_dir = (base / hashlib.sha256(phone.encode("utf-8")).hexdigest()).resolve()
+    if user_dir.parent != base:
+        return
+    if not user_dir.exists():
+        os.replace(staged_dir, user_dir)
+
+
+def _purge_trash() -> None:
+    """Best-effort cleanup of staged .trash directories after DB commit."""
+    trash_root = (USER_FILES_DIR.resolve() / ".trash").resolve()
+    if not trash_root.exists():
+        return
+    for entry in list(trash_root.iterdir()):
+        try:
+            if entry.is_dir():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+        except OSError:
+            # Remaining items stay isolated in .trash and will be retried on next purge.
+            pass
 
 
 class CreateAuthRequest(BaseModel):
@@ -252,9 +327,63 @@ def get_auth_status(request_id: str) -> dict[str, str]:
             )
             status = "expired"
 
-    # Status polling is repeatable. This local demo keeps account data on Android
-    # and therefore does not issue a bearer API session.
     return {"status": status}
+
+
+class SessionExchangeRequest(BaseModel):
+    request_id: str = Field(min_length=20, max_length=64)
+    client_token: str = Field(
+        min_length=16,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
+
+
+@app.post("/api/v1/auth/session")
+def create_session_from_auth_request(payload: SessionExchangeRequest) -> dict[str, str]:
+    now = int(time.time())
+    with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT phone, status, client_token, session_issued FROM auth_requests WHERE request_id = ?",
+            (payload.request_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Запрос не найден")
+        if row["status"] != "approved":
+            raise HTTPException(status_code=409, detail="Запрос не подтверждён")
+
+        stored_ct = row["client_token"]
+        if not stored_ct or not secrets.compare_digest(
+            payload.client_token.encode("utf-8"),
+            str(stored_ct).encode("utf-8"),
+        ):
+            raise HTTPException(status_code=403, detail="Недействительный токен клиента")
+
+        if row["session_issued"]:
+            raise HTTPException(status_code=409, detail="Сессия для этого запроса уже выдана")
+
+        user = conn.execute("SELECT 1 FROM users WHERE phone = ?", (row["phone"],)).fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="Аккаунт не найден")
+
+        changed = conn.execute(
+            """
+            UPDATE auth_requests
+            SET session_issued = 1
+            WHERE request_id = ? AND status = 'approved' AND session_issued = 0
+            """,
+            (payload.request_id,),
+        ).rowcount
+        if changed != 1:
+            raise HTTPException(status_code=409, detail="Сессия для этого запроса уже выдана")
+
+        session_token = secrets.token_urlsafe(32)
+        conn.execute(
+            "INSERT INTO sessions(token_hash, phone, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (_hash_token(session_token), row["phone"], now, now + SESSION_TTL),
+        )
+    return {"session_token": session_token}
 
 
 @app.get("/internal/auth/requests/{request_id}", dependencies=[Depends(require_bot)])
@@ -380,3 +509,66 @@ def reject_request(payload: BotReject) -> dict[str, str]:
         if changed != 1:
             raise HTTPException(status_code=410, detail="Запрос истёк или уже обработан")
     return {"status": "rejected"}
+
+
+@app.delete("/api/v1/account")
+def delete_account(authorization: str | None = Header(default=None)) -> dict[str, str]:
+    token = _extract_bearer_token(authorization)
+    token_hash = _hash_token(token)
+    now = int(time.time())
+    phone: str | None = None
+    staged_dir: Path | None = None
+
+    try:
+        with db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+            session = conn.execute(
+                "SELECT phone, expires_at FROM sessions WHERE token_hash = ?",
+                (token_hash,),
+            ).fetchone()
+            if not session or session["expires_at"] <= now:
+                raise HTTPException(status_code=401, detail="Сессия недействительна или истекла")
+
+            phone = session["phone"]
+            user = conn.execute(
+                "SELECT telegram_user_id FROM users WHERE phone = ?",
+                (phone,),
+            ).fetchone()
+            if not user:
+                conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+                raise HTTPException(status_code=401, detail="Аккаунт не найден")
+
+            telegram_user_id = user["telegram_user_id"]
+            conn.execute("DELETE FROM sessions WHERE phone = ?", (phone,))
+            conn.execute(
+                "DELETE FROM auth_requests WHERE phone = ? OR telegram_user_id = ?",
+                (phone, telegram_user_id),
+            )
+            conn.execute("DELETE FROM users WHERE phone = ?", (phone,))
+
+            try:
+                staged_dir = _stage_user_files_for_deletion(phone)
+            except OSError as exc:
+                raise HTTPException(
+                    status_code=500,
+                    detail="Не удалось подготовить файлы пользователя к удалению. Повторите попытку.",
+                ) from exc
+    except HTTPException:
+        if phone is not None and staged_dir is not None:
+            try:
+                _restore_staged_user_files(phone, staged_dir)
+            except OSError:
+                pass
+        raise
+    except Exception as exc:
+        if phone is not None and staged_dir is not None:
+            try:
+                _restore_staged_user_files(phone, staged_dir)
+            except OSError:
+                pass
+        raise HTTPException(status_code=500, detail="Ошибка транзакции базы данных") from exc
+
+    # DB transaction is committed. Best-effort purge of staged .trash directory.
+    _purge_trash()
+    return {"status": "deleted"}

@@ -19,7 +19,11 @@ enum class AuthRequestStatus {
     PENDING, APPROVED, REJECTED, EXPIRED
 }
 
-class AuthApiException(message: String, cause: Throwable? = null) : IOException(message, cause)
+class AuthApiException(
+    message: String,
+    val statusCode: Int? = null,
+    cause: Throwable? = null
+) : IOException(message, cause)
 
 object AuthApiClient {
     private const val CONNECT_TIMEOUT_MS = 5_000
@@ -49,7 +53,7 @@ object AuthApiClient {
                     expiresIn = json.getInt("expires_in")
                 )
             } catch (error: JSONException) {
-                throw AuthApiException("Сервер вернул некорректный ответ авторизации", error)
+                throw AuthApiException("Сервер вернул некорректный ответ авторизации", cause = error)
             }
         }
 
@@ -63,7 +67,7 @@ object AuthApiClient {
             val status = try {
                 json.getString("status")
             } catch (error: JSONException) {
-                throw AuthApiException("Сервер вернул некорректный статус авторизации", error)
+                throw AuthApiException("Сервер вернул некорректный статус авторизации", cause = error)
             }
             when (status) {
                 "pending" -> AuthRequestStatus.PENDING
@@ -74,7 +78,75 @@ object AuthApiClient {
             }
         }
 
-    private fun execute(baseUrl: String, path: String, method: String, body: String?): JSONObject {
+    suspend fun exchangeSession(
+        baseUrl: String,
+        requestId: String,
+        clientToken: String
+    ): String = withContext(Dispatchers.IO) {
+        require(requestId.matches(Regex("[A-Za-z0-9_-]{20,64}"))) {
+            "Некорректный идентификатор запроса"
+        }
+        require(clientToken.matches(Regex("[A-Za-z0-9_-]{16,128}"))) {
+            "Некорректный токен клиента"
+        }
+        val payload = JSONObject().apply {
+            put("request_id", requestId)
+            put("client_token", clientToken)
+        }
+        val json = execute(baseUrl, "/api/v1/auth/session", "POST", payload.toString())
+        try {
+            json.getString("session_token")
+        } catch (error: JSONException) {
+            throw AuthApiException("Сервер вернул некорректный токен сессии", cause = error)
+        }
+    }
+
+    suspend fun deleteAccount(baseUrl: String, sessionToken: String) = withContext(Dispatchers.IO) {
+        require(sessionToken.isNotBlank()) { "Отсутствует токен сессии" }
+        val json = execute(
+            baseUrl = baseUrl,
+            path = "/api/v1/account",
+            method = "DELETE",
+            body = null,
+            headers = mapOf("Authorization" to "Bearer $sessionToken")
+        )
+        if (json.optString("status") != "deleted") {
+            throw AuthApiException("Сервер не подтвердил удаление аккаунта")
+        }
+    }
+
+    suspend fun revokeYandexToken(accessToken: String, clientId: String): Boolean = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank() || clientId.isBlank()) return@withContext false
+        val connection = try {
+            (URL("https://oauth.yandex.ru/revoke_token").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            }
+        } catch (_: Exception) {
+            return@withContext false
+        }
+        try {
+            val form = "access_token=${URLEncoder.encode(accessToken, Charsets.UTF_8.name())}" +
+                "&client_id=${URLEncoder.encode(clientId, Charsets.UTF_8.name())}"
+            connection.outputStream.use { it.write(form.toByteArray(Charsets.UTF_8)) }
+            connection.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun execute(
+        baseUrl: String,
+        path: String,
+        method: String,
+        body: String?,
+        headers: Map<String, String> = emptyMap()
+    ): JSONObject {
         val normalizedBase = baseUrl.trim().trimEnd('/')
         if (!normalizedBase.startsWith("http://") && !normalizedBase.startsWith("https://")) {
             throw AuthApiException("Адрес локального сервера должен начинаться с http:// или https://")
@@ -86,13 +158,16 @@ object AuthApiClient {
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/json")
+                for ((k, v) in headers) {
+                    setRequestProperty(k, v)
+                }
                 if (body != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 }
             }
         } catch (error: Exception) {
-            throw AuthApiException("Не удалось подключиться к локальному серверу ServiceBook", error)
+            throw AuthApiException("Не удалось подключиться к локальному серверу ServiceBook", cause = error)
         }
 
         try {
@@ -121,17 +196,17 @@ object AuthApiClient {
                 } catch (_: JSONException) {
                     "Ошибка локального сервера (HTTP $statusCode)"
                 }
-                throw AuthApiException(detail)
+                throw AuthApiException(detail, statusCode = statusCode)
             }
             return try {
                 JSONObject(responseText)
             } catch (error: JSONException) {
-                throw AuthApiException("Сервер вернул некорректный JSON", error)
+                throw AuthApiException("Сервер вернул некорректный JSON", cause = error)
             }
         } catch (error: AuthApiException) {
             throw error
         } catch (error: Exception) {
-            throw AuthApiException("Не удалось связаться с локальным сервером ServiceBook", error)
+            throw AuthApiException("Не удалось связаться с локальным сервером ServiceBook", cause = error)
         } finally {
             connection.disconnect()
         }

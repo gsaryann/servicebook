@@ -131,4 +131,59 @@ object ValidationUtils {
         val trimmed = name.trim()
         return trimmed.length >= 2 && trimmed.all { it.isLetter() || it == ' ' || it == '-' }
     }
+
+    /**
+     * Parses and validates a car manufacturing year (1950..2030 inclusive).
+     * Returns null if empty, non-numeric, or out of range.
+     */
+    fun parseValidCarYear(input: String): Int? {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty() || !trimmed.all { it.isDigit() }) return null
+        val year = trimmed.toIntOrNull() ?: return null
+        return if (year in 1950..2030) year else null
+    }
+
+    fun isValidCarYear(input: String): Boolean {
+        return parseValidCarYear(input) != null
+    }
+
+    /**
+     * Formats the nearest maintenance due subtitle without duplicate prepositions.
+     * Supports mileage-only, date-only, relative ("Через ..."), and combined deadlines.
+     */
+    fun formatMaintenanceDueSubtitle(
+        targetMileage: Int,
+        targetDate: String,
+        formattedMileage: String
+    ): String {
+        val mileagePart = if (targetMileage > 0 && formattedMileage.isNotBlank()) {
+            "На $formattedMileage км"
+        } else {
+            ""
+        }
+
+        val trimmedDate = targetDate.trim()
+        val datePart = if (trimmedDate.isEmpty()) {
+            ""
+        } else {
+            val lower = trimmedDate.lowercase()
+            when {
+                lower.startsWith("через ") -> {
+                    if (mileagePart.isNotEmpty()) "через ${trimmedDate.drop(6)}" else trimmedDate
+                }
+                lower.startsWith("до ") -> {
+                    if (mileagePart.isNotEmpty()) "до ${trimmedDate.drop(3)}" else trimmedDate
+                }
+                else -> {
+                    if (mileagePart.isNotEmpty()) "до $trimmedDate" else "До $trimmedDate"
+                }
+            }
+        }
+
+        return when {
+            mileagePart.isNotEmpty() && datePart.isNotEmpty() -> "$mileagePart · $datePart"
+            mileagePart.isNotEmpty() -> mileagePart
+            else -> datePart
+        }
+    }
 }

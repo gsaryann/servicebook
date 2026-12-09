@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -250,8 +251,9 @@ fun RegisterScreen(
             .background(BackgroundLight)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(bottom = 20.dp)
+            .imePadding()
             .verticalScroll(rememberScrollState())
+            .padding(bottom = 24.dp)
     ) {
         TopBarHeader(showBack = true, onBackClick = onBack)
 
@@ -270,7 +272,7 @@ fun RegisterScreen(
                 lineHeight = 22.sp
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             CustomInputField(
                 label = "Имя *",
@@ -376,7 +378,7 @@ fun RegisterScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             if (isLoggedIn) {
                 PrimaryButton(
@@ -412,7 +414,7 @@ fun RegisterScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = "После подтверждения вы сразу перейдёте к добавлению авто",
@@ -439,8 +441,11 @@ fun TelegramAuthScreen(
 ) {
     var status by remember(requestId) { mutableStateOf(AuthRequestStatus.PENDING) }
     var connectionError by remember(requestId) { mutableStateOf<String?>(null) }
+    var sessionExchangeFailed by remember(requestId) { mutableStateOf(false) }
+    var retrySessionCounter by remember(requestId) { mutableStateOf(0) }
 
-    LaunchedEffect(requestId) {
+    LaunchedEffect(requestId, retrySessionCounter) {
+        sessionExchangeFailed = false
         val deadline = SystemClock.elapsedRealtime() + expiresIn.coerceAtLeast(1) * 1_000L
         while (SystemClock.elapsedRealtime() < deadline) {
             try {
@@ -449,6 +454,30 @@ fun TelegramAuthScreen(
                 connectionError = null
                 when (nextStatus) {
                     AuthRequestStatus.APPROVED -> {
+                        val clientToken = ServiceBookRepository.getPendingAuth()?.clientToken
+                            ?.takeIf { it.isNotBlank() }
+                            ?: ServiceBookRepository.getOrCreateAuthAttemptToken(
+                                phone,
+                                if (isRegistration) "register" else "login"
+                            )
+                        val existingSession = ServiceBookRepository.getAuthSessionToken()
+                        if (existingSession.isNullOrBlank()) {
+                            try {
+                                val sessionToken = AuthApiClient.exchangeSession(
+                                    BuildConfig.AUTH_API_BASE_URL,
+                                    requestId,
+                                    clientToken
+                                )
+                                ServiceBookRepository.saveAuthSessionToken(sessionToken)
+                                ServiceBookRepository.saveAuthProvider("telegram")
+                            } catch (error: Exception) {
+                                sessionExchangeFailed = true
+                                connectionError = error.message ?: "Не удалось получить серверную сессию. Повторите попытку."
+                                return@LaunchedEffect
+                            }
+                        } else {
+                            ServiceBookRepository.saveAuthProvider("telegram")
+                        }
                         if (isRegistration) {
                             val success = ServiceBookRepository.completeRegistrationAndLogin(phone)
                             if (success) onSuccess() else onNeedProfile()
@@ -538,6 +567,13 @@ fun TelegramAuthScreen(
                     fontSize = 12.sp, color = TextTertiary, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
+            } else if (sessionExchangeFailed) {
+                PrimaryButton(
+                    text = "Повторить",
+                    onClick = { retrySessionCounter += 1 }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                SecondaryButton(text = "Вернуться назад", onClick = onBack)
             } else if (status == AuthRequestStatus.REJECTED || status == AuthRequestStatus.EXPIRED) {
                 SecondaryButton(text = "Вернуться назад", onClick = onBack)
             }
