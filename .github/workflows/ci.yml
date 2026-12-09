@@ -2,7 +2,7 @@ name: ServiceBook CI
 
 on:
   push:
-    branches: ["security-fix"]
+    branches: ["main"]
   pull_request:
     branches: ["main"]
 
@@ -25,13 +25,13 @@ jobs:
           python -m pip install -r server/requirements-dev.txt -r bot/requirements.txt
       - name: Test auth API
         working-directory: server
-        run: python -m unittest discover -s tests -v
+        run: python -m pytest tests -v
       - name: Test Telegram bot
         working-directory: bot
-        run: python -m unittest discover -s tests -v
+        run: python -m pytest tests -v
       - name: Compile Python modules
         run: |
-          python -m py_compile server/main.py server/tests/test_auth_api.py
+          python -m py_compile server/main.py server/tests/test_auth_api.py server/tests/test_account_deletion.py
           python -m py_compile bot/telegram_bot.py bot/tests/test_telegram_bot.py
 
   android-build:
