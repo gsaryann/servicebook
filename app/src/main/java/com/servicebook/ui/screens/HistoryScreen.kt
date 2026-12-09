@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
@@ -47,10 +48,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
+import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.PrimaryButton
 import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.components.TopBarHeader
@@ -68,7 +71,7 @@ import com.servicebook.ui.theme.TextTertiary
 
 import com.servicebook.util.UniversalImageView
 
-val categoriesList = listOf("Все", "Масло", "Тормоза", "Шины")
+val categoriesList = listOf("Все", "Масло", "Тормоза", "Шины", "Другое")
 
 @Composable
 fun HistoryScreen(
@@ -291,7 +294,8 @@ fun RecordDetailsScreen(
     recordId: String,
     onBack: () -> Unit,
     onDeleted: () -> Unit,
-    onOpenReceipt: (String) -> Unit
+    onOpenReceipt: (String) -> Unit,
+    onEditClick: (String) -> Unit = {}
 ) {
     val records by ServiceBookRepository.records.collectAsState()
     val car by ServiceBookRepository.car.collectAsState()
@@ -410,7 +414,7 @@ fun RecordDetailsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .shadow(4.dp, RoundedCornerShape(16.dp))
-                        .clickable { onOpenReceipt(record.receiptFileName) },
+                        .clickable { onOpenReceipt(record.receiptDocId ?: record.receiptFileName) },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
                 ) {
@@ -460,6 +464,13 @@ fun RecordDetailsScreen(
 
         // Action Buttons
         Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+            PrimaryButton(
+                text = "Редактировать запись",
+                onClick = { onEditClick(record.id) }
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             SecondaryButton(
                 text = "Удалить запись",
                 onClick = { showDeleteConfirm = true },
@@ -520,5 +531,143 @@ fun RecordDetailsScreen(
                 )
             }
         )
+    }
+}
+
+@Composable
+fun EditRecordScreen(
+    recordId: String,
+    onSaved: () -> Unit,
+    onBack: () -> Unit
+) {
+    val records by ServiceBookRepository.records.collectAsState()
+    val record = records.firstOrNull { it.id == recordId }
+    if (record == null) {
+        onBack()
+        return
+    }
+
+    var title by remember(record.id) { mutableStateOf(record.title) }
+    var category by remember(record.id) { mutableStateOf(record.category) }
+    var date by remember(record.id) { mutableStateOf(record.date) }
+    var mileageText by remember(record.id) { mutableStateOf(record.mileage.toString()) }
+    var priceText by remember(record.id) { mutableStateOf(record.price.toString()) }
+    var note by remember(record.id) { mutableStateOf(record.note) }
+
+    val availableCategories = listOf("Масло", "Тормоза", "Шины", "Другое")
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BackgroundLight)
+            .navigationBarsPadding()
+            .padding(bottom = 20.dp)
+    ) {
+        TopBarHeader(
+            title = "Редактировать запись",
+            showBack = true,
+            onBackClick = onBack
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 24.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            CustomInputField(
+                label = "Название работы *",
+                value = title,
+                placeholder = "Например: Замена масла",
+                onValueChange = { title = it }
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(text = "Категория", fontSize = 13.sp, color = TextSecondary)
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(availableCategories) { cat ->
+                    val isSelected = cat == category
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (isSelected) NavyPrimary else ChipUnselected)
+                            .clickable { category = cat }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = cat,
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) SurfaceWhite else TextPrimary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            CustomInputField(
+                label = "Дата *",
+                value = date,
+                placeholder = "18.11.2026",
+                onValueChange = { date = it }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            CustomInputField(
+                label = "Пробег *",
+                value = mileageText,
+                onlyDigits = true,
+                maxLength = 7,
+                suffixText = "км",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                onValueChange = { mileageText = it }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            CustomInputField(
+                label = "Стоимость",
+                value = priceText,
+                onlyDigits = true,
+                maxLength = 7,
+                suffixText = "₽",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                onValueChange = { priceText = it }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            CustomInputField(
+                label = "Заметка",
+                value = note,
+                placeholder = "Детали работы, артикулы...",
+                onValueChange = { note = it }
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+
+        val cleanMileage = mileageText.filter { it.isDigit() }.toIntOrNull() ?: 0
+        val cleanPrice = priceText.filter { it.isDigit() }.toIntOrNull() ?: 0
+        val canSave = title.trim().isNotEmpty() && date.trim().isNotEmpty() && cleanMileage > 0
+
+        Box(modifier = Modifier.padding(horizontal = 24.dp)) {
+            PrimaryButton(
+                text = "Сохранить изменения",
+                enabled = canSave,
+                onClick = {
+                    ServiceBookRepository.updateRecord(
+                        record.copy(
+                            title = title.trim(),
+                            category = category,
+                            date = date.trim(),
+                            mileage = cleanMileage,
+                            price = cleanPrice,
+                            note = note.trim()
+                        )
+                    )
+                    onSaved()
+                }
+            )
+        }
     }
 }

@@ -8,7 +8,8 @@ data class Car(
     val model: String,
     val year: Int,
     val engine: String,
-    val mileage: Int
+    val mileage: Int,
+    val id: String = "car-1"
 ) : Serializable
 
 data class ServiceRecord(
@@ -22,7 +23,9 @@ data class ServiceRecord(
     val receiptFileName: String = "",
     val receiptFileSize: String = "",
     val receiptDrawableName: String = "receipt_oil",
-    val receiptFilePath: String? = null
+    val receiptFilePath: String? = null,
+    val carId: String = "car-1",
+    val receiptDocId: String? = null
 ) : Serializable
 
 data class MaintenanceReminder(
@@ -35,7 +38,8 @@ data class MaintenanceReminder(
     val overdueDays: Int = 0,
     val intervalKm: Int = 10000,
     val intervalMonths: Int = 12,
-    val pushEnabled: Boolean = true
+    val pushEnabled: Boolean = true,
+    val carId: String = "car-1"
 ) : Serializable
 
 enum class DocumentFilter(val label: String) {
@@ -52,7 +56,8 @@ data class DocumentItem(
     val fileSize: String = "",
     val isReceipt: Boolean = true,
     val drawableResName: String = "receipt_oil",
-    val filePath: String? = null
+    val filePath: String? = null,
+    val carId: String = "car-1"
 ) : Serializable
 
 data class UserProfile(

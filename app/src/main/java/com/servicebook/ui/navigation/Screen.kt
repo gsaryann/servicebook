@@ -9,6 +9,7 @@ sealed class Screen(val route: String) {
     object YandexAuth : Screen("yandex_auth")
     object CheckData : Screen("check_data")
     object AddCar : Screen("add_car")
+    object AddNewCar : Screen("add_new_car")
 
     object MainTab : Screen("main_tab")
 
@@ -21,6 +22,9 @@ sealed class Screen(val route: String) {
 
     object RecordDetails : Screen("record_details/{recordId}") {
         fun createRoute(recordId: String) = "record_details/$recordId"
+    }
+    object EditRecord : Screen("edit_record/{recordId}") {
+        fun createRoute(recordId: String) = "edit_record/$recordId"
     }
 
     object Reminders : Screen("reminders")

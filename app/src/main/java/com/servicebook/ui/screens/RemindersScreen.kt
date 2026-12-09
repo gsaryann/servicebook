@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -35,11 +37,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
 import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.PrimaryButton
+import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.components.TopBarHeader
 import com.servicebook.ui.theme.BackgroundLight
 import com.servicebook.ui.theme.GreenLight
@@ -61,7 +65,11 @@ fun RemindersScreen(
 ) {
     val car by ServiceBookRepository.car.collectAsState()
     val reminders by ServiceBookRepository.reminders.collectAsState()
-    var notificationsEnabled by remember { mutableStateOf(true) }
+    val notificationsEnabled by ServiceBookRepository.notificationsEnabled.collectAsState()
+    var showAddReminderDialog by remember { mutableStateOf(false) }
+    var newTitle by remember { mutableStateOf("") }
+    var newIntervalKm by remember { mutableStateOf("10000") }
+    var newIntervalMonths by remember { mutableStateOf("12") }
 
     Column(
         modifier = Modifier
@@ -163,7 +171,9 @@ fun RemindersScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showAddReminderDialog = true },
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
             ) {
@@ -174,10 +184,10 @@ fun RemindersScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Своё напоминание · скоро",
+                        text = "+ Добавить своё напоминание",
                         fontSize = 14.sp,
-                        color = TextSecondary,
-                        fontWeight = FontWeight.Medium
+                        color = OrangeAccent,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -198,7 +208,7 @@ fun RemindersScreen(
                 )
                 Switch(
                     checked = notificationsEnabled,
-                    onCheckedChange = { notificationsEnabled = it },
+                    onCheckedChange = { ServiceBookRepository.setNotificationsEnabled(it) },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = SurfaceWhite,
                         checkedTrackColor = GreenSuccess
@@ -206,6 +216,77 @@ fun RemindersScreen(
                 )
             }
         }
+    }
+
+    if (showAddReminderDialog) {
+        val parsedKm = newIntervalKm.filter { it.isDigit() }.toIntOrNull() ?: 10000
+        val parsedMonths = newIntervalMonths.filter { it.isDigit() }.toIntOrNull() ?: 12
+        AlertDialog(
+            onDismissRequest = { showAddReminderDialog = false },
+            containerColor = SurfaceWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Новое напоминание",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+            },
+            text = {
+                Column {
+                    CustomInputField(
+                        label = "Название *",
+                        value = newTitle,
+                        placeholder = "Например: Замена масла АКПП",
+                        onValueChange = { newTitle = it }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    CustomInputField(
+                        label = "Интервал (км)",
+                        value = newIntervalKm,
+                        onlyDigits = true,
+                        maxLength = 6,
+                        suffixText = "км",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        onValueChange = { newIntervalKm = it }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    CustomInputField(
+                        label = "Интервал (мес.)",
+                        value = newIntervalMonths,
+                        onlyDigits = true,
+                        maxLength = 3,
+                        suffixText = "мес.",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        onValueChange = { newIntervalMonths = it }
+                    )
+                }
+            },
+            confirmButton = {
+                PrimaryButton(
+                    text = "Добавить",
+                    enabled = newTitle.trim().isNotEmpty() && parsedKm > 0,
+                    onClick = {
+                        ServiceBookRepository.addReminder(
+                            title = newTitle.trim(),
+                            intervalKm = parsedKm,
+                            intervalMonths = parsedMonths.coerceAtLeast(1)
+                        )
+                        newTitle = ""
+                        newIntervalKm = "10000"
+                        newIntervalMonths = "12"
+                        showAddReminderDialog = false
+                    }
+                )
+            },
+            dismissButton = {
+                SecondaryButton(
+                    text = "Отмена",
+                    onClick = { showAddReminderDialog = false }
+                )
+            }
+        )
     }
 }
 
@@ -215,6 +296,7 @@ fun EditReminderScreen(
     onSaved: () -> Unit,
     onBack: () -> Unit
 ) {
+    val car by ServiceBookRepository.car.collectAsState()
     val reminders by ServiceBookRepository.reminders.collectAsState()
     val reminder = reminders.firstOrNull { it.id == reminderId }
 
@@ -338,8 +420,9 @@ fun EditReminderScreen(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
+            val carLabel = if (car.brand.isNotBlank()) "${car.brand} ${car.model} ${car.year}".trim() else "вашего автомобиля"
             Text(
-                text = "Интервал задан для Lada Granta 2014.\nСверяйтесь с сервисной книжкой авто.",
+                text = "Интервал задан для $carLabel.\nСверяйтесь с сервисной книжкой авто.",
                 fontSize = 13.sp,
                 color = TextSecondary,
                 lineHeight = 18.sp

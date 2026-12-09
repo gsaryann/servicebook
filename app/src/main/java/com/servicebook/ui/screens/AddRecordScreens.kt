@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -242,6 +243,43 @@ fun AddRecordStep1Screen(
                     placeholder = "Например: Замена свечей зажигания",
                     onValueChange = { customTitle = it }
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                val quickTags = listOf(
+                    "Свечи зажигания",
+                    "Аккумулятор",
+                    "Антифриз",
+                    "Диагностика",
+                    "Фильтр салона"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    quickTags.forEach { tag ->
+                        val isTagSelected = customTitle.equals(tag, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (isTagSelected) OrangeAccent else SurfaceWhite)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isTagSelected) OrangeAccent else Color(0xFFE0E4EA),
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                                .clickable { customTitle = tag }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = tag,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isTagSelected) Color.White else TextPrimary
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -271,7 +309,7 @@ fun AddRecordStep2Screen(
     val car by ServiceBookRepository.car.collectAsState()
     var date by remember { mutableStateOf("18.11.2026") }
     var mileageText by remember { mutableStateOf(car.mileage.toString()) }
-    var priceText by remember { mutableStateOf(if (title == "Замена масла") "4650" else "6200") }
+    var priceText by remember { mutableStateOf(if (title == "Замена масла") "4650" else "") }
     var note by remember { mutableStateOf(if (title == "Замена масла") "масло Mobil 5W-40, 3,5 л" else "") }
 
     val isDateValid = ValidationUtils.isValidDate(date)
@@ -601,7 +639,8 @@ fun AddRecordStep3Screen(
                                 mileage = mileage,
                                 price = price,
                                 note = note,
-                                receiptFileName = ""
+                                receiptFileName = "",
+                                receiptDrawableName = ""
                             )
                             ServiceBookRepository.addRecord(record)
                             onSaved()

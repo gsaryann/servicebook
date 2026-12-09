@@ -1,5 +1,6 @@
 package com.servicebook.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material3.Card
@@ -30,6 +35,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -48,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
+import com.servicebook.util.ValidationUtils
 import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.PrimaryButton
 import com.servicebook.ui.components.SecondaryButton
@@ -63,15 +70,21 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun AddCarScreen(
+    isNewCar: Boolean = false,
     onCarSaved: () -> Unit,
     onBack: () -> Unit
 ) {
     val currentCar by ServiceBookRepository.car.collectAsState()
-    var brand by remember { mutableStateOf(currentCar.brand) }
-    var model by remember { mutableStateOf(currentCar.model) }
-    var year by remember { mutableStateOf(if (currentCar.year > 0 && currentCar.brand.isNotBlank()) currentCar.year.toString() else "") }
-    var engine by remember { mutableStateOf(currentCar.engine) }
-    var mileage by remember { mutableStateOf(if (currentCar.mileage > 0 && currentCar.brand.isNotBlank()) currentCar.mileage.toString() else "") }
+    val isEditMode = remember(isNewCar, currentCar.brand, currentCar.year) {
+        !isNewCar && currentCar.year > 0 && currentCar.brand.isNotBlank()
+    }
+    var brand by remember(isNewCar) { mutableStateOf(if (isNewCar) "" else currentCar.brand) }
+    var model by remember(isNewCar) { mutableStateOf(if (isNewCar) "" else currentCar.model) }
+    var year by remember(isNewCar) { mutableStateOf(if (isEditMode) currentCar.year.toString() else "") }
+    var engine by remember(isNewCar) { mutableStateOf(if (isNewCar) "" else currentCar.engine) }
+    var mileage by remember(isNewCar) { mutableStateOf(if (isEditMode && currentCar.mileage > 0) currentCar.mileage.toString() else "") }
+    var touchedYear by remember { mutableStateOf(false) }
+    var touchedMileage by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -82,7 +95,7 @@ fun AddCarScreen(
             .verticalScroll(rememberScrollState())
     ) {
         TopBarHeader(
-            title = "Добавить авто",
+            title = if (isEditMode) "Редактировать автомобиль" else if (isNewCar) "Новый автомобиль" else "Добавить авто",
             showBack = true,
             onBackClick = onBack
         )
@@ -96,9 +109,9 @@ fun AddCarScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            val cleanYear = year.toIntOrNull() ?: 0
+            val cleanYear = ValidationUtils.parseValidCarYear(year) ?: 0
             val cleanMileage = mileage.filter { it.isDigit() }.toIntOrNull() ?: 0
-            val isYearValid = cleanYear in 1950..2030
+            val isYearValid = ValidationUtils.isValidCarYear(year)
             val isMileageValid = cleanMileage > 0
             val isBrandValid = brand.trim().length >= 2
 
@@ -125,10 +138,13 @@ fun AddCarScreen(
                 onlyDigits = true,
                 maxLength = 4,
                 placeholder = "2014",
-                isError = !isYearValid,
+                isError = touchedYear && !isYearValid,
                 errorMessage = "Укажите год от 1950 до 2030",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                onValueChange = { year = it }
+                onValueChange = {
+                    year = it
+                    touchedYear = true
+                }
             )
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -146,10 +162,13 @@ fun AddCarScreen(
                 onlyDigits = true,
                 maxLength = 7,
                 suffixText = "км",
-                isError = !isMileageValid,
+                isError = touchedMileage && !isMileageValid,
                 errorMessage = "Пробег должен быть больше 0",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                onValueChange = { mileage = it }
+                onValueChange = {
+                    mileage = it
+                    touchedMileage = true
+                }
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -166,7 +185,11 @@ fun AddCarScreen(
                 text = "Сохранить автомобиль",
                 enabled = isBrandValid && isYearValid && isMileageValid,
                 onClick = {
-                    ServiceBookRepository.updateCar(brand, model, cleanYear, engine, cleanMileage)
+                    if (isNewCar) {
+                        ServiceBookRepository.addNewCar(brand, model, cleanYear, engine, cleanMileage)
+                    } else {
+                        ServiceBookRepository.updateCar(brand, model, cleanYear, engine, cleanMileage)
+                    }
                     onCarSaved()
                 }
             )
@@ -180,16 +203,20 @@ fun DashboardScreen(
     onNewRecordClick: () -> Unit,
     onAllRemindersClick: () -> Unit,
     onDocumentsClick: () -> Unit,
-    onRecordDetailsClick: (String) -> Unit
+    onRecordDetailsClick: (String) -> Unit,
+    onAddNewCarClick: () -> Unit = {}
 ) {
     val car by ServiceBookRepository.car.collectAsState()
+    val cars by ServiceBookRepository.cars.collectAsState()
     val records by ServiceBookRepository.records.collectAsState()
     val reminders by ServiceBookRepository.reminders.collectAsState()
 
     var showMileageSheet by remember { mutableStateOf(false) }
-    var inputMileage by remember { mutableStateOf(formatMileage(car.mileage)) }
+    var showCarSwitcherSheet by remember { mutableStateOf(false) }
+    var inputMileage by remember(car.mileage) { mutableStateOf(if (car.mileage > 0) car.mileage.toString() else "") }
     var mileageError by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val carSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
     val nearestReminder = reminders.firstOrNull { !it.isOverdue } ?: reminders.firstOrNull()
@@ -209,18 +236,34 @@ fun DashboardScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(
-                    text = if (car.brand.isNotBlank()) "${car.brand} ${car.model}" else "Мой автомобиль",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { showCarSwitcherSheet = true }
+                    .padding(vertical = 2.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (car.brand.isNotBlank()) "${car.brand} ${car.model}" else "Мой автомобиль",
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Выбрать автомобиль",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
                 Text(
                     text = if (car.brand.isNotBlank()) {
-                        "${car.year} · ${if (car.engine.isNotBlank()) car.engine else "1.6 л"}"
+                        val base = "${car.year} · ${if (car.engine.isNotBlank()) car.engine else "1.6 л"}"
+                        if (cars.size > 1) "$base · ${cars.size} авто" else base
                     } else {
-                        "Нажмите, чтобы настроить авто"
+                        "Нажмите, чтобы добавить авто"
                     },
                     fontSize = 14.sp,
                     color = TextSecondary
@@ -330,7 +373,11 @@ fun DashboardScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "На ${formatMileage(nearestReminder.targetMileage)} км · до ${nearestReminder.targetDate}",
+                        text = ValidationUtils.formatMaintenanceDueSubtitle(
+                            targetMileage = nearestReminder.targetMileage,
+                            targetDate = nearestReminder.targetDate,
+                            formattedMileage = formatMileage(nearestReminder.targetMileage)
+                        ),
                         fontSize = 13.sp,
                         color = TextSecondary
                     )
@@ -436,6 +483,7 @@ fun DashboardScreen(
     }
 
     if (showMileageSheet) {
+        val parsedMileage = inputMileage.filter { it.isDigit() }.toIntOrNull() ?: 0
         ModalBottomSheet(
             onDismissRequest = { showMileageSheet = false },
             sheetState = sheetState,
@@ -479,13 +527,56 @@ fun DashboardScreen(
                     placeholder = "Введите новый пробег"
                 )
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(500, 1000, 5000).forEach { delta ->
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = OrangeLight,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable {
+                                    val base = if (parsedMileage > 0) parsedMileage else car.mileage
+                                    inputMileage = (base + delta).toString()
+                                    mileageError = false
+                                }
+                        ) {
+                            Text(
+                                text = "+${formatMileage(delta)}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = OrangeAccent,
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (nearestReminder != null && parsedMileage >= car.mileage) {
+                    val remaining = nearestReminder.targetMileage - parsedMileage
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = if (remaining > 0) {
+                            "До «${nearestReminder.title}» останется ${formatMileage(remaining)} км"
+                        } else {
+                            "«${nearestReminder.title}» просрочено на ${formatMileage(-remaining)} км"
+                        },
+                        fontSize = 13.sp,
+                        color = if (remaining > 0) TextSecondary else Color(0xFFD93025)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
 
                 PrimaryButton(
                     text = "Сохранить",
                     enabled = inputMileage.isNotEmpty(),
                     onClick = {
-                        val newKm = inputMileage.toIntOrNull() ?: 0
+                        val newKm = parsedMileage
                         if (newKm >= car.mileage) {
                             ServiceBookRepository.updateMileage(newKm)
                             scope.launch { sheetState.hide() }.invokeOnCompletion {
@@ -508,6 +599,114 @@ fun DashboardScreen(
                     }
                 )
 
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (showCarSwitcherSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showCarSwitcherSheet = false },
+            sheetState = carSheetState,
+            containerColor = SurfaceWhite,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = "Мои автомобили",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (cars.isEmpty()) {
+                    Text(
+                        text = "У вас пока нет добавленных автомобилей.",
+                        fontSize = 14.sp,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                } else {
+                    cars.forEach { item ->
+                        val isSelected = item.id == car.id
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 5.dp)
+                                .clickable {
+                                    ServiceBookRepository.switchCar(item.id)
+                                    scope.launch { carSheetState.hide() }.invokeOnCompletion {
+                                        showCarSwitcherSheet = false
+                                    }
+                                },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) OrangeLight else BackgroundLight
+                            ),
+                            border = if (isSelected) BorderStroke(1.5.dp, OrangeAccent) else null
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) OrangeAccent else SurfaceWhite),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DirectionsCar,
+                                        contentDescription = null,
+                                        tint = if (isSelected) Color.White else TextPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${item.brand} ${item.model}".trim(),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        text = "${item.year} · ${formatMileage(item.mileage)} км",
+                                        fontSize = 13.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Активный",
+                                        tint = OrangeAccent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                PrimaryButton(
+                    text = "+ Добавить новый автомобиль",
+                    onClick = {
+                        scope.launch { carSheetState.hide() }.invokeOnCompletion {
+                            showCarSwitcherSheet = false
+                            onAddNewCarClick()
+                        }
+                    }
+                )
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }

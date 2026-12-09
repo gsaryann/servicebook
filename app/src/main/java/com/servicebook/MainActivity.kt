@@ -43,6 +43,7 @@ import com.servicebook.ui.screens.CheckDataScreen
 import com.servicebook.ui.screens.DashboardScreen
 import com.servicebook.ui.screens.DocumentViewerScreen
 import com.servicebook.ui.screens.DocumentsScreen
+import com.servicebook.ui.screens.EditRecordScreen
 import com.servicebook.ui.screens.EditReminderScreen
 import com.servicebook.ui.screens.HistoryScreen
 import com.servicebook.ui.screens.LoginScreen
@@ -157,6 +158,8 @@ fun ServiceBookApp(
         when (result) {
             is YandexAuthResult.Success -> {
                 val token = result.token.value
+                ServiceBookRepository.saveYandexAccessToken(token)
+                ServiceBookRepository.saveAuthProvider("yandex")
                 coroutineScope.launch {
                     ServiceBookRepository.fetchYandexProfile(token)
                     if (yandexAuthSource == "login") {
@@ -207,6 +210,8 @@ fun ServiceBookApp(
                     ?.substringAfter("access_token=")
 
                 if (!token.isNullOrBlank()) {
+                    ServiceBookRepository.saveYandexAccessToken(token)
+                    ServiceBookRepository.saveAuthProvider("yandex")
                     ServiceBookRepository.fetchYandexProfile(token)
                     onDeepLinkConsumed()
                     val hasCar = ServiceBookRepository.car.value.brand.isNotBlank()
@@ -390,6 +395,17 @@ fun ServiceBookApp(
             )
         }
 
+        composable(Screen.AddNewCar.route) {
+            AddCarScreen(
+                isNewCar = true,
+                onCarSaved = {
+                    currentBottomTab = BottomTab.DASHBOARD
+                    navController.popBackStack()
+                },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
         // 3. Main Tab Screen (Pages 12, 20, 28, 29)
         composable(Screen.MainTab.route) {
             Scaffold(
@@ -412,7 +428,8 @@ fun ServiceBookApp(
                             onDocumentsClick = { currentBottomTab = BottomTab.DOCUMENTS },
                             onRecordDetailsClick = { recordId ->
                                 navController.navigate(Screen.RecordDetails.createRoute(recordId))
-                            }
+                            },
+                            onAddNewCarClick = { navController.navigate(Screen.AddNewCar.route) }
                         )
                         BottomTab.HISTORY -> HistoryScreen(
                             onRecordClick = { recordId ->
@@ -430,6 +447,28 @@ fun ServiceBookApp(
                             onMyCarClick = { navController.navigate(Screen.AddCar.route) },
                             onRemindersClick = { navController.navigate(Screen.Reminders.route) },
                             onLogout = {
+                                navController.navigate(Screen.Login.route) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            },
+                            onAccountDeleted = {
+                                tempCategory = "Масло"
+                                tempTitle = "Замена масла"
+                                tempDate = "18 ноября 2026"
+                                tempMileage = 112400
+                                tempPrice = 4650
+                                tempNote = "Масло Mobil 5W-40, 3,5 л"
+                                historyDeletedToast = null
+                                pendingAuthRequest = null
+                                pendingAuthPhone = ""
+                                authStartError = null
+                                isNewUserRegistration = false
+                                currentBottomTab = BottomTab.DASHBOARD
+                                navController.navigate(Screen.Login.route) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            },
+                            onReauthenticateForDelete = {
                                 navController.navigate(Screen.Login.route) {
                                     popUpTo(0) { inclusive = true }
                                 }
@@ -494,6 +533,7 @@ fun ServiceBookApp(
 
         composable(Screen.RecordSuccess.route) {
             RecordSuccessScreen(
+                title = tempTitle,
                 onOpenHistory = {
                     currentBottomTab = BottomTab.HISTORY
                     navController.navigate(Screen.MainTab.route) {
@@ -523,9 +563,24 @@ fun ServiceBookApp(
                     currentBottomTab = BottomTab.HISTORY
                     navController.popBackStack()
                 },
-                onOpenReceipt = {
-                    navController.navigate(Screen.DocumentViewer.createRoute("doc-1"))
+                onOpenReceipt = { docIdOrName ->
+                    navController.navigate(Screen.DocumentViewer.createRoute(docIdOrName))
+                },
+                onEditClick = { editRecordId ->
+                    navController.navigate(Screen.EditRecord.createRoute(editRecordId))
                 }
+            )
+        }
+
+        composable(
+            route = Screen.EditRecord.route,
+            arguments = listOf(navArgument("recordId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val recordId = backStackEntry.arguments?.getString("recordId") ?: ""
+            EditRecordScreen(
+                recordId = recordId,
+                onSaved = { navController.popBackStack() },
+                onBack = { navController.popBackStack() }
             )
         }
 
