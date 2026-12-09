@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
 import com.servicebook.model.DocumentFilter
+import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.PrimaryButton
 import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.components.TopBarHeader
@@ -77,7 +78,15 @@ fun DocumentsScreen(
     var selectedFilter by remember { mutableStateOf(DocumentFilter.ALL) }
 
     var showAddDocSheet by remember { mutableStateOf(false) }
+    var docTitleInput by remember { mutableStateOf("") }
+    var docIsReceipt by remember { mutableStateOf(true) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    fun resolveDocTitle(todayStr: String, isReceipt: Boolean): String {
+        val trimmed = docTitleInput.trim()
+        if (trimmed.isNotEmpty()) return trimmed
+        return if (isReceipt) "Чек от $todayStr" else "Заказ-наряд от $todayStr"
+    }
 
     // Camera Launcher for Documents
     val takeDocPhotoLauncher = rememberLauncherForActivityResult(
@@ -87,12 +96,13 @@ fun DocumentsScreen(
             val (path, size) = ImageUtils.saveBitmapToFile(context, bitmap, "doc_camera")
             val todayStr = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
             ServiceBookRepository.addDocument(
-                title = "Фото чека от $todayStr",
+                title = resolveDocTitle(todayStr, docIsReceipt),
                 format = "JPG",
                 size = size,
-                isReceipt = true,
+                isReceipt = docIsReceipt,
                 filePath = path
             )
+            docTitleInput = ""
             showAddDocSheet = false
         }
     }
@@ -106,12 +116,13 @@ fun DocumentsScreen(
             if (res != null) {
                 val todayStr = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
                 ServiceBookRepository.addDocument(
-                    title = "Документ от $todayStr",
+                    title = resolveDocTitle(todayStr, docIsReceipt),
                     format = "JPG",
                     size = res.second,
-                    isReceipt = false,
+                    isReceipt = docIsReceipt,
                     filePath = res.first
                 )
+                docTitleInput = ""
                 showAddDocSheet = false
             }
         }
@@ -245,7 +256,11 @@ fun DocumentsScreen(
 
         PrimaryButton(
             text = "+ Добавить документ",
-            onClick = { showAddDocSheet = true }
+            onClick = {
+                docIsReceipt = selectedFilter != DocumentFilter.ORDERS
+                docTitleInput = ""
+                showAddDocSheet = true
+            }
         )
     }
 
@@ -270,12 +285,44 @@ fun DocumentsScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Снимите чек на камеру или выберите скан из галереи",
+                    text = "Выберите папку, введите название и добавьте фото",
                     fontSize = 14.sp,
                     color = TextSecondary
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(true to "Чеки", false to "Заказ-наряды").forEach { (isReceiptOption, label) ->
+                        val isSelected = docIsReceipt == isReceiptOption
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (isSelected) NavyPrimary else ChipUnselected)
+                                .clickable { docIsReceipt = isReceiptOption }
+                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 14.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) SurfaceWhite else TextPrimary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                CustomInputField(
+                    label = "Название (необязательно)",
+                    value = docTitleInput,
+                    maxLength = 60,
+                    placeholder = if (docIsReceipt) "Например: Чек за масло" else "Например: Заказ-наряд ТО-2",
+                    onValueChange = { docTitleInput = it }
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
 
                 PrimaryButton(
                     text = "Сделать снимок на камеру",
