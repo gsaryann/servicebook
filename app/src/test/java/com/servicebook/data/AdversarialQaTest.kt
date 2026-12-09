@@ -161,4 +161,40 @@ class AdversarialQaTest {
         ServiceBookRepository.updateMileage(12345)
         assertEquals(12345, ServiceBookRepository.car.value.mileage)
     }
+
+    @Test
+    fun yandexAndTelegramLinkSameAccountByPhoneInBothDirections() {
+        // 1. Register via Telegram first
+        ServiceBookRepository.completeRegistrationAndLogin(
+            first = "Гагик",
+            last = "Сарьян",
+            birthDate = "10.04.2002",
+            phone = "+7 (999) 555-66-77"
+        )
+        ServiceBookRepository.saveCar("Lada", "Vesta", 2021, "1.6", 54000)
+        ServiceBookRepository.addRecord("ТО-1", "Масло", "01.11.2026", 54500, 5000, "")
+        ServiceBookRepository.logout()
+
+        // 2. Log in via Yandex ID with the same phone (different name/missing birthday on Yandex)
+        val yandexJson = org.json.JSONObject().apply {
+            put("first_name", "Gagik")
+            put("last_name", "Other")
+            put("birthday", "")
+            put("default_phone", org.json.JSONObject().put("number", "89995556677"))
+        }
+        ServiceBookRepository.applyYandexProfileJson(yandexJson)
+
+        assertTrue(ServiceBookRepository.isLoggedIn.value)
+        // Existing profile, car and records are preserved (linked, not overwritten!)
+        assertEquals("Гагик", ServiceBookRepository.userProfile.value.firstName)
+        assertEquals("10.04.2002", ServiceBookRepository.userProfile.value.birthDate)
+        assertEquals("Vesta", ServiceBookRepository.car.value.model)
+        assertEquals(1, ServiceBookRepository.records.value.size)
+
+        // 3. Logout and log back in via Telegram -> still the same linked account
+        ServiceBookRepository.logout()
+        assertEquals(LoginResult.SUCCESS, ServiceBookRepository.completeLogin("+7 (999) 555-66-77"))
+        assertEquals("Vesta", ServiceBookRepository.car.value.model)
+        assertEquals(1, ServiceBookRepository.records.value.size)
+    }
 }

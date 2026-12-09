@@ -678,65 +678,7 @@ object ServiceBookRepository {
             conn.readTimeout = 8000
             if (conn.responseCode == 200) {
                 val responseText = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(responseText)
-                val realName = json.optString("real_name", "").trim()
-                val firstName = json.optString("first_name", "").ifBlank {
-                    realName.split(" ").firstOrNull() ?: ""
-                }
-                val lastName = json.optString("last_name", "").ifBlank {
-                    realName.split(" ").drop(1).joinToString(" ")
-                }
-                val birthday = json.optString("birthday", "")
-                var formattedBirth = if (birthday.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
-                    val p = birthday.split("-")
-                    "${p[2]}.${p[1]}.${p[0]}"
-                } else {
-                    birthday
-                }
-                val phoneObj = json.optJSONObject("default_phone")
-                val rawPhone = phoneObj?.optString("number", "") ?: ""
-                val digits = rawPhone.filter { it.isDigit() }.takeLast(10)
-                val cleanPhone = if (digits.length == 10) {
-                    "+7 (${digits.take(3)}) ${digits.drop(3).take(3)}-${digits.drop(6).take(2)}-${digits.drop(8)}"
-                } else if (rawPhone.isNotBlank()) {
-                    rawPhone
-                } else {
-                    ""
-                }
-
-                if (formattedBirth.isBlank()) {
-                    val existingKey = getPhoneKey(cleanPhone)
-                    val existingJson = sharedPrefs?.getString("account_$existingKey", null)
-                    if (existingJson != null) {
-                        val existingBirth = JSONObject(existingJson).optString("birthDate", "")
-                        if (existingBirth.isNotBlank()) {
-                            formattedBirth = existingBirth
-                        }
-                    }
-                }
-                
-                _userProfile.value = UserProfile(
-                    firstName = firstName,
-                    lastName = lastName,
-                    birthDate = formattedBirth,
-                    phone = cleanPhone
-                )
-                if (cleanPhone.isNotBlank() && isPhoneRegistered(cleanPhone)) {
-                    loadCarAndRecordsOnly(cleanPhone)
-                    _isLoggedIn.value = true
-                    saveCurrentAccount()
-                } else {
-                    _cars.value = emptyList()
-                    _activeCarId.value = "car-1"
-                    allRecords = mutableListOf()
-                    allReminders = mutableListOf()
-                    allDocuments = mutableListOf()
-                    _car.value = Car("", "", 0, "", 0)
-                    _records.value = emptyList()
-                    _reminders.value = emptyList()
-                    _documents.value = emptyList()
-                    _isLoggedIn.value = false
-                }
+                applyYandexProfileJson(JSONObject(responseText))
                 true
             } else {
                 false
@@ -744,6 +686,62 @@ object ServiceBookRepository {
         } catch (e: Exception) {
             e.printStackTrace()
             false
+        }
+    }
+
+    internal fun applyYandexProfileJson(json: JSONObject) {
+        val realName = json.optString("real_name", "").trim()
+        val firstName = json.optString("first_name", "").ifBlank {
+            realName.split(" ").firstOrNull() ?: ""
+        }
+        val lastName = json.optString("last_name", "").ifBlank {
+            realName.split(" ").drop(1).joinToString(" ")
+        }
+        val birthday = json.optString("birthday", "")
+        val formattedBirth = if (birthday.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
+            val p = birthday.split("-")
+            "${p[2]}.${p[1]}.${p[0]}"
+        } else {
+            birthday
+        }
+        val phoneObj = json.optJSONObject("default_phone")
+        val rawPhone = phoneObj?.optString("number", "") ?: ""
+        val digits = rawPhone.filter { it.isDigit() }.takeLast(10)
+        val cleanPhone = if (digits.length == 10) {
+            "+7 (${digits.take(3)}) ${digits.drop(3).take(3)}-${digits.drop(6).take(2)}-${digits.drop(8)}"
+        } else if (rawPhone.isNotBlank()) {
+            rawPhone
+        } else {
+            ""
+        }
+
+        if (cleanPhone.isNotBlank() && isPhoneRegistered(cleanPhone) && loadAccountByPhone(cleanPhone)) {
+            val existing = _userProfile.value
+            _userProfile.value = existing.copy(
+                firstName = existing.firstName.ifBlank { firstName },
+                lastName = existing.lastName.ifBlank { lastName },
+                birthDate = existing.birthDate.ifBlank { formattedBirth },
+                phone = existing.phone.ifBlank { cleanPhone }
+            )
+            _isLoggedIn.value = true
+            saveCurrentAccount()
+        } else {
+            _userProfile.value = UserProfile(
+                firstName = firstName,
+                lastName = lastName,
+                birthDate = formattedBirth,
+                phone = cleanPhone
+            )
+            _cars.value = emptyList()
+            _activeCarId.value = "car-1"
+            allRecords = mutableListOf()
+            allReminders = mutableListOf()
+            allDocuments = mutableListOf()
+            _car.value = Car("", "", 0, "", 0)
+            _records.value = emptyList()
+            _reminders.value = emptyList()
+            _documents.value = emptyList()
+            _isLoggedIn.value = false
         }
     }
 
