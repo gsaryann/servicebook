@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -448,10 +449,12 @@ fun TelegramAuthScreen(
 
     LaunchedEffect(requestId, retrySessionCounter) {
         sessionExchangeFailed = false
+        var consecutivePollErrors = 0
         val deadline = SystemClock.elapsedRealtime() + expiresIn.coerceAtLeast(1) * 1_000L
         while (SystemClock.elapsedRealtime() < deadline) {
             try {
                 val nextStatus = AuthApiClient.getStatus(BuildConfig.AUTH_API_BASE_URL, requestId)
+                consecutivePollErrors = 0
                 status = nextStatus
                 connectionError = null
                 when (nextStatus) {
@@ -506,8 +509,11 @@ fun TelegramAuthScreen(
                     ServiceBookRepository.clearAuthAttemptToken()
                     return@LaunchedEffect
                 }
-                connectionError = error.message ?: "Нет соединения с локальным сервером. Проверьте Wi-Fi и запущенный сервер."
-                delay(2_500)
+                consecutivePollErrors += 1
+                if (consecutivePollErrors >= 3) {
+                    connectionError = error.message ?: "Нет соединения с локальным сервером. Проверьте Wi-Fi и запущенный сервер."
+                }
+                delay(if (consecutivePollErrors < 3) 1_000 else 2_500)
             }
         }
         if (status == AuthRequestStatus.PENDING) {
@@ -547,7 +553,12 @@ fun TelegramAuthScreen(
                         modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2AABEE)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp).rotate(-35f)
+                        )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
