@@ -319,8 +319,7 @@ fun EditReminderScreen(
     var targetDate by remember {
         mutableStateOf(
             reminder.targetDate.takeIf { ValidationUtils.isValidDate(it) }
-                ?: LocalDate.now().plusMonths(reminder.intervalMonths.toLong())
-                    .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                ?: relativeReminderDateToCalendar(reminder.targetDate, reminder.intervalMonths)
         )
     }
     var intervalKm by remember { mutableStateOf(reminder.intervalKm.toString()) }
@@ -471,4 +470,19 @@ fun EditReminderScreen(
             )
         }
     }
+}
+
+
+private fun relativeReminderDateToCalendar(value: String, fallbackMonths: Int): String {
+    val match = Regex("через\\s+(\\d+)\\s+(мес\\w*|год|года|лет)", RegexOption.IGNORE_CASE)
+        .find(value.trim())
+    val amount = match?.groupValues?.getOrNull(1)?.toLongOrNull()
+    val unit = match?.groupValues?.getOrNull(2)?.lowercase()
+    val months = when {
+        amount == null -> fallbackMonths.toLong()
+        unit?.startsWith("мес") == true -> amount
+        else -> amount * 12L
+    }
+    return LocalDate.now().plusMonths(months)
+        .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
 }
