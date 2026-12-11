@@ -52,11 +52,20 @@ object MileageNotificationHelper {
 
         return try {
             val vehicle = carName.ifBlank { "Ваш автомобиль" }
-            val title = "Пора на ТО"
-            val message = if (reminders.size == 1) {
-                "$vehicle · ${reminders.first().title}"
+            val title = if (reminders.size == 1) {
+                "Пора пройти ТО 🚗"
             } else {
-                "$vehicle · ${reminders.size} пунктов ТО ждут вас"
+                "Пора позаботиться об автомобиле 🚗"
+            }
+            val message = if (reminders.size == 1) {
+                "$vehicle — подошёл срок: ${reminders.first().title.lowercase()}."
+            } else {
+                "$vehicle — подошёл срок нескольких работ по обслуживанию."
+            }
+            val detail = if (reminders.size == 1) {
+                "Не забудьте проверить автомобиль!"
+            } else {
+                "${reminders.size} напоминаний ожидают вас. Замена масла, фильтров и другие работы."
             }
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -84,6 +93,7 @@ object MileageNotificationHelper {
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(title)
                 .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText("$message $detail"))
                 .setContentIntent(openPendingIntent)
                 .addAction(
                     R.drawable.ic_launcher_foreground,
