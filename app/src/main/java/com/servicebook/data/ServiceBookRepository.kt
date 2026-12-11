@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 enum class LoginResult {
     SUCCESS,
@@ -42,6 +44,7 @@ object ServiceBookRepository {
     private const val KEY_AUTH_PROVIDER = "auth_provider"
 
     private var sharedPrefs: SharedPreferences? = null
+    private var appContext: Context? = null
 
     private val _isLoggedIn = MutableStateFlow(false)
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
@@ -283,6 +286,8 @@ object ServiceBookRepository {
         sharedPrefs?.getString(KEY_AUTH_PROVIDER, null)?.takeIf { it.isNotBlank() }
 
     fun init(context: Context) {
+        appContext = context.applicationContext
+        MileageNotificationHelper.createChannel(appContext!!)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         sharedPrefs = prefs
 
@@ -814,6 +819,7 @@ object ServiceBookRepository {
 
     fun updateMileage(mileage: Int) {
         val activeId = _activeCarId.value
+        val previousMileage = _cars.value.firstOrNull { it.id == activeId }?.mileage ?: _car.value.mileage
         if (_cars.value.isEmpty()) {
             _car.update { it.copy(mileage = mileage) }
         } else {
@@ -823,7 +829,38 @@ object ServiceBookRepository {
             recalcRemindersForCar(activeId, mileage, createIfEmpty = _car.value.brand.isNotBlank() && mileage > 0)
             syncActiveCarFlows()
         }
+        notifyMileageThresholds(previousMileage, mileage, activeId)
         saveCurrentAccount()
+    }
+
+    private fun notifyMileageThresholds(previousMileage: Int, newMileage: Int, carId: String) {
+        if (!_notificationsEnabled.value || newMileage <= previousMileage) return
+        val context = appContext ?: return
+        val prefs = sharedPrefs ?: return
+
+        val dueReminders = allReminders
+            .filter { it.carId == carId && it.pushEnabled }
+            .filter { previousMileage < it.targetMileage && newMileage >= it.targetMileage }
+            .filter { reminder ->
+                prefs.getInt("notified_mileage_${reminder.id}", -1) != reminder.targetMileage
+            }
+
+        if (dueReminders.isNotEmpty()) {
+            val car = _cars.value.firstOrNull { it.id == carId } ?: _car.value
+            val shown = MileageNotificationHelper.show(
+                context = context,
+                reminders = dueReminders,
+                carName = listOf(car.brand, car.model).filter { it.isNotBlank() }.joinToString(" ")
+            )
+            if (shown) {
+                prefs.edit().apply {
+                    dueReminders.forEach { reminder ->
+                        putInt("notified_mileage_${reminder.id}", reminder.targetMileage)
+                    }
+                    apply()
+                }
+            }
+        }
     }
 
     fun addRecord(record: ServiceRecord) {
@@ -973,7 +1010,8 @@ object ServiceBookRepository {
             title = title.trim(),
             targetMileage = target,
             remainingKm = intervalKm,
-            targetDate = "Через $intervalMonths мес.",
+            targetDate = LocalDate.now().plusMonths(intervalMonths.toLong())
+                .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
             isOverdue = false,
             intervalKm = intervalKm,
             intervalMonths = intervalMonths,
@@ -1194,7 +1232,8 @@ object ServiceBookRepository {
                 title = "Замена масла и фильтров",
                 targetMileage = nextOil,
                 remainingKm = oilDiff,
-                targetDate = "Через 6 месяцев",
+                targetDate = LocalDate.now().plusMonths(6)
+                    .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 isOverdue = oilDiff <= 0,
                 intervalKm = 10000,
                 carId = carId
@@ -1210,7 +1249,8 @@ object ServiceBookRepository {
                 title = "Проверка тормозной системы",
                 targetMileage = nextBrake,
                 remainingKm = brakeDiff,
-                targetDate = "Через 1 год",
+                targetDate = LocalDate.now().plusMonths(12)
+                    .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 isOverdue = brakeDiff <= 0,
                 intervalKm = 30000,
                 carId = carId
@@ -1242,7 +1282,8 @@ object ServiceBookRepository {
                 title = "Замена охлаждающей жидкости",
                 targetMileage = nextCoolant,
                 remainingKm = coolantDiff,
-                targetDate = "Через 2 года",
+                targetDate = LocalDate.now().plusMonths(24)
+                    .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 isOverdue = coolantDiff <= 0,
                 intervalKm = 60000,
                 carId = carId

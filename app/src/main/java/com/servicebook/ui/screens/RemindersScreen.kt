@@ -57,6 +57,8 @@ import com.servicebook.ui.theme.SurfaceWhite
 import com.servicebook.ui.theme.TextPrimary
 import com.servicebook.ui.theme.TextSecondary
 import com.servicebook.util.ValidationUtils
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun RemindersScreen(
@@ -314,7 +316,12 @@ fun EditReminderScreen(
     }
 
     var targetKm by remember { mutableStateOf(reminder.targetMileage.toString()) }
-    var targetDate by remember { mutableStateOf(reminder.targetDate) }
+    var targetDate by remember {
+        mutableStateOf(
+            reminder.targetDate.takeIf { ValidationUtils.isValidDate(it) }
+                ?: relativeReminderDateToCalendar(reminder.targetDate, reminder.intervalMonths)
+        )
+    }
     var intervalKm by remember { mutableStateOf(reminder.intervalKm.toString()) }
     var pushEnabled by remember { mutableStateOf(reminder.pushEnabled) }
 
@@ -463,4 +470,19 @@ fun EditReminderScreen(
             )
         }
     }
+}
+
+
+private fun relativeReminderDateToCalendar(value: String, fallbackMonths: Int): String {
+    val match = Regex("через\\s+(\\d+)\\s+(мес\\w*|год|года|лет)", RegexOption.IGNORE_CASE)
+        .find(value.trim())
+    val amount = match?.groupValues?.getOrNull(1)?.toLongOrNull()
+    val unit = match?.groupValues?.getOrNull(2)?.lowercase()
+    val months = when {
+        amount == null -> fallbackMonths.toLong()
+        unit?.startsWith("мес") == true -> amount
+        else -> amount * 12L
+    }
+    return LocalDate.now().plusMonths(months)
+        .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
 }
