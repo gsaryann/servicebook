@@ -53,21 +53,19 @@ object MileageNotificationHelper {
         return try {
             val vehicle = carName.ifBlank { "Ваш автомобиль" }
             val title = if (reminders.size == 1) {
-                "Пора пройти ТО: ${reminders.first().title}"
+                "Пора пройти ТО 🚗"
             } else {
-                "Наступил срок обслуживания: ${reminders.size} пунктов"
+                "Пора позаботиться об автомобиле 🚗"
             }
-            val visibleLines = reminders.take(5).map { "${it.title} — ${it.targetMileage} км" }
-            val hiddenCount = (reminders.size - visibleLines.size).coerceAtLeast(0)
-            val lines = if (hiddenCount > 0) {
-                visibleLines + "И ещё $hiddenCount пунктов обслуживания"
+            val message = if (reminders.size == 1) {
+                "$vehicle — подошёл срок: ${reminders.first().title.lowercase()}."
             } else {
-                visibleLines
+                "$vehicle — подошёл срок нескольких работ по обслуживанию."
             }
-            val summary = if (reminders.size == 1) {
-                "$vehicle достиг пробега ${reminders.first().targetMileage} км."
+            val detail = if (reminders.size == 1) {
+                "Не забудьте проверить автомобиль!"
             } else {
-                "$vehicle: ${reminders.size} пунктов ТО требуют внимания. Откройте приложение, чтобы посмотреть список."
+                "${reminders.size} напоминаний ожидают вас. Замена масла, фильтров и другие работы."
             }
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -99,7 +97,8 @@ object MileageNotificationHelper {
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(title)
-                .setContentText(summary)
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText("$message $detail"))
                 .setStyle(inboxStyle)
                 .setContentIntent(openPendingIntent)
                 .addAction(
