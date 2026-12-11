@@ -343,7 +343,8 @@ fun EditReminderScreen(
 
             val parsedTargetKm = targetKm.filter { it.isDigit() }.toIntOrNull() ?: 0
             val isTargetKmValid = parsedTargetKm > 0
-            val isTargetDateValid = targetDate.isBlank() || ValidationUtils.isValidDate(targetDate)
+            val isRelativeDate = targetDate.trim().startsWith("Через ", ignoreCase = true)
+            val isTargetDateValid = targetDate.isBlank() || isRelativeDate || ValidationUtils.isValidDate(targetDate)
 
             CustomInputField(
                 label = "Напомнить на пробеге *",
