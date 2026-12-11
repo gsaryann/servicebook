@@ -89,17 +89,11 @@ object MileageNotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val inboxStyle = NotificationCompat.InboxStyle()
-                .setBigContentTitle(title)
-                .setSummaryText(summary)
-            lines.forEach { inboxStyle.addLine(it) }
-
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText("$message $detail"))
-                .setStyle(inboxStyle)
                 .setContentIntent(openPendingIntent)
                 .addAction(
                     R.drawable.ic_launcher_foreground,
