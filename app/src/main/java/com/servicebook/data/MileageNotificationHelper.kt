@@ -55,13 +55,19 @@ object MileageNotificationHelper {
             val title = if (reminders.size == 1) {
                 "Пора пройти ТО: ${reminders.first().title}"
             } else {
-                "Наступил срок нескольких ТО"
+                "Наступил срок обслуживания: ${reminders.size} пунктов"
             }
-            val lines = reminders.map { "${it.title} — ${it.targetMileage} км" }
+            val visibleLines = reminders.take(5).map { "${it.title} — ${it.targetMileage} км" }
+            val hiddenCount = (reminders.size - visibleLines.size).coerceAtLeast(0)
+            val lines = if (hiddenCount > 0) {
+                visibleLines + "И ещё $hiddenCount пунктов обслуживания"
+            } else {
+                visibleLines
+            }
             val summary = if (reminders.size == 1) {
                 "$vehicle достиг пробега ${reminders.first().targetMileage} км."
             } else {
-                "$vehicle: наступил срок ${reminders.size} работ по обслуживанию."
+                "$vehicle: ${reminders.size} пунктов ТО требуют внимания. Откройте приложение, чтобы посмотреть список."
             }
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
