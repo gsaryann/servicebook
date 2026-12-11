@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 enum class LoginResult {
     SUCCESS,
@@ -1008,7 +1010,8 @@ object ServiceBookRepository {
             title = title.trim(),
             targetMileage = target,
             remainingKm = intervalKm,
-            targetDate = "Через $intervalMonths мес.",
+            targetDate = LocalDate.now().plusMonths(intervalMonths.toLong())
+                .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
             isOverdue = false,
             intervalKm = intervalKm,
             intervalMonths = intervalMonths,
@@ -1229,7 +1232,8 @@ object ServiceBookRepository {
                 title = "Замена масла и фильтров",
                 targetMileage = nextOil,
                 remainingKm = oilDiff,
-                targetDate = "Через 6 месяцев",
+                targetDate = LocalDate.now().plusMonths(6)
+                    .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 isOverdue = oilDiff <= 0,
                 intervalKm = 10000,
                 carId = carId
@@ -1245,7 +1249,8 @@ object ServiceBookRepository {
                 title = "Проверка тормозной системы",
                 targetMileage = nextBrake,
                 remainingKm = brakeDiff,
-                targetDate = "Через 1 год",
+                targetDate = LocalDate.now().plusMonths(12)
+                    .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 isOverdue = brakeDiff <= 0,
                 intervalKm = 30000,
                 carId = carId
@@ -1277,7 +1282,8 @@ object ServiceBookRepository {
                 title = "Замена охлаждающей жидкости",
                 targetMileage = nextCoolant,
                 remainingKm = coolantDiff,
-                targetDate = "Через 2 года",
+                targetDate = LocalDate.now().plusMonths(24)
+                    .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 isOverdue = coolantDiff <= 0,
                 intervalKm = 60000,
                 carId = carId
