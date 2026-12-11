@@ -57,6 +57,8 @@ import com.servicebook.ui.theme.SurfaceWhite
 import com.servicebook.ui.theme.TextPrimary
 import com.servicebook.ui.theme.TextSecondary
 import com.servicebook.util.ValidationUtils
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun RemindersScreen(
@@ -314,7 +316,13 @@ fun EditReminderScreen(
     }
 
     var targetKm by remember { mutableStateOf(reminder.targetMileage.toString()) }
-    var targetDate by remember { mutableStateOf(reminder.targetDate) }
+    var targetDate by remember {
+        mutableStateOf(
+            reminder.targetDate.takeIf { ValidationUtils.isValidDate(it) }
+                ?: LocalDate.now().plusMonths(reminder.intervalMonths.toLong())
+                    .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+        )
+    }
     var intervalKm by remember { mutableStateOf(reminder.intervalKm.toString()) }
     var pushEnabled by remember { mutableStateOf(reminder.pushEnabled) }
 
@@ -343,8 +351,7 @@ fun EditReminderScreen(
 
             val parsedTargetKm = targetKm.filter { it.isDigit() }.toIntOrNull() ?: 0
             val isTargetKmValid = parsedTargetKm > 0
-            val isRelativeDate = targetDate.trim().startsWith("Через ", ignoreCase = true)
-            val isTargetDateValid = targetDate.isBlank() || isRelativeDate || ValidationUtils.isValidDate(targetDate)
+            val isTargetDateValid = targetDate.isBlank() || ValidationUtils.isValidDate(targetDate)
 
             CustomInputField(
                 label = "Напомнить на пробеге *",
