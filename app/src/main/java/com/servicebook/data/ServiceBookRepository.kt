@@ -836,25 +836,29 @@ object ServiceBookRepository {
         val context = appContext ?: return
         val prefs = sharedPrefs ?: return
 
-        allReminders
+        val dueReminders = allReminders
             .filter { it.carId == carId && it.pushEnabled }
             .filter { previousMileage < it.targetMileage && newMileage >= it.targetMileage }
-            .forEach { reminder ->
-                val sentTarget = prefs.getInt("notified_mileage_${reminder.id}", -1)
-                if (sentTarget != reminder.targetMileage) {
-                    val car = _cars.value.firstOrNull { it.id == carId } ?: _car.value
-                    val shown = MileageNotificationHelper.show(
-                        context = context,
-                        reminder = reminder,
-                        carName = listOf(car.brand, car.model).filter { it.isNotBlank() }.joinToString(" ")
-                    )
-                    if (shown) {
-                        prefs.edit()
-                            .putInt("notified_mileage_${reminder.id}", reminder.targetMileage)
-                            .apply()
+            .filter { reminder ->
+                prefs.getInt("notified_mileage_${reminder.id}", -1) != reminder.targetMileage
+            }
+
+        if (dueReminders.isNotEmpty()) {
+            val car = _cars.value.firstOrNull { it.id == carId } ?: _car.value
+            val shown = MileageNotificationHelper.show(
+                context = context,
+                reminders = dueReminders,
+                carName = listOf(car.brand, car.model).filter { it.isNotBlank() }.joinToString(" ")
+            )
+            if (shown) {
+                prefs.edit().apply {
+                    dueReminders.forEach { reminder ->
+                        putInt("notified_mileage_${reminder.id}", reminder.targetMileage)
                     }
+                    apply()
                 }
             }
+        }
     }
 
     fun addRecord(record: ServiceRecord) {
