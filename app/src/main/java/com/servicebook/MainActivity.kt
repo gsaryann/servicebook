@@ -105,14 +105,13 @@ fun ServiceBookApp(
     val isLoggedIn by ServiceBookRepository.isLoggedIn.collectAsState()
     var currentBottomTab by rememberSaveable { mutableStateOf(BottomTab.DASHBOARD) }
 
-    // Android 13+ requires an explicit runtime grant before the app can post notifications.
+    // Ask on the first app launch, independently of the authentication flow.
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* The user can change this later in system app settings. */ }
 
-    LaunchedEffect(isLoggedIn) {
+    LaunchedEffect(Unit) {
         if (
-            isLoggedIn &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
                 context,
