@@ -42,31 +42,6 @@ object ServiceBookRepository {
     private const val KEY_AUTH_SESSION_TOKEN = "auth_session_token"
     private const val KEY_YANDEX_ACCESS_TOKEN = "yandex_access_token"
     private const val KEY_AUTH_PROVIDER = "auth_provider"
-    private const val KEY_CUSTOM_AUTH_API_URL = "custom_auth_api_url"
-
-    fun getAuthApiBaseUrl(): String {
-        val saved = sharedPrefs?.getString(KEY_CUSTOM_AUTH_API_URL, null)?.trim()
-        return if (!saved.isNullOrBlank()) saved else com.servicebook.BuildConfig.AUTH_API_BASE_URL
-    }
-
-    fun saveAuthApiBaseUrl(rawUrl: String) {
-        val trimmed = rawUrl.trim().trimEnd('/')
-        if (trimmed.isBlank()) {
-            sharedPrefs?.edit()?.remove(KEY_CUSTOM_AUTH_API_URL)?.apply()
-            return
-        }
-        val withScheme = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            trimmed
-        } else {
-            "http://$trimmed"
-        }
-        val normalized = if (withScheme.substringAfter("://").contains(":")) {
-            withScheme
-        } else {
-            "$withScheme:8000"
-        }
-        sharedPrefs?.edit()?.putString(KEY_CUSTOM_AUTH_API_URL, normalized)?.apply()
-    }
 
     private var sharedPrefs: SharedPreferences? = null
     private var appContext: Context? = null

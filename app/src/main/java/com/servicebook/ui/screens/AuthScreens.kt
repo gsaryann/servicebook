@@ -192,10 +192,6 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            var showServerDialog by remember { mutableStateOf(false) }
-            var currentServerUrl by remember { mutableStateOf(ServiceBookRepository.getAuthApiBaseUrl()) }
-            var draftServerUrl by remember { mutableStateOf(currentServerUrl) }
-
             Text(
                 text = "Продолжая, вы принимаете условия сервиса и политику конфиденциальности.",
                 fontSize = 12.sp,
@@ -204,70 +200,6 @@ fun LoginScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = "Сервер: $currentServerUrl · изменить",
-                fontSize = 12.sp,
-                color = NavyPrimary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        draftServerUrl = currentServerUrl
-                        showServerDialog = true
-                    }
-                    .padding(6.dp)
-            )
-
-            if (showServerDialog) {
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { showServerDialog = false },
-                    containerColor = SurfaceWhite,
-                    shape = RoundedCornerShape(20.dp),
-                    title = {
-                        Text(
-                            text = "Адрес сервера",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                    },
-                    text = {
-                        Column {
-                            Text(
-                                text = "Введите IP ноутбука (порт 8000 добавится сам) или полный URL:",
-                                fontSize = 13.sp,
-                                color = TextSecondary
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            CustomInputField(
-                                label = "URL сервера",
-                                value = draftServerUrl,
-                                placeholder = "172.30.112.63:8000",
-                                onValueChange = { draftServerUrl = it }
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        PrimaryButton(
-                            text = "Сохранить",
-                            onClick = {
-                                ServiceBookRepository.saveAuthApiBaseUrl(draftServerUrl)
-                                currentServerUrl = ServiceBookRepository.getAuthApiBaseUrl()
-                                showServerDialog = false
-                            }
-                        )
-                    },
-                    dismissButton = {
-                        SecondaryButton(
-                            text = "Отмена",
-                            onClick = { showServerDialog = false }
-                        )
-                    }
-                )
-            }
         }
     }
 }
@@ -524,7 +456,7 @@ fun TelegramAuthScreen(
         val deadline = SystemClock.elapsedRealtime() + expiresIn.coerceAtLeast(1) * 1_000L
         while (SystemClock.elapsedRealtime() < deadline) {
             try {
-                val nextStatus = AuthApiClient.getStatus(ServiceBookRepository.getAuthApiBaseUrl(), requestId)
+                val nextStatus = AuthApiClient.getStatus(BuildConfig.AUTH_API_BASE_URL, requestId)
                 consecutivePollErrors = 0
                 status = nextStatus
                 connectionError = null
@@ -540,7 +472,7 @@ fun TelegramAuthScreen(
                         if (existingSession.isNullOrBlank()) {
                             try {
                                 val sessionToken = AuthApiClient.exchangeSession(
-                                    ServiceBookRepository.getAuthApiBaseUrl(),
+                                    BuildConfig.AUTH_API_BASE_URL,
                                     requestId,
                                     clientToken
                                 )
