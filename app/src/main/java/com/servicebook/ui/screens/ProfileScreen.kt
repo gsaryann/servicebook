@@ -331,7 +331,7 @@ fun ProfileScreen(
                                 val authProvider = ServiceBookRepository.getAuthProvider()
                                 if (!sessionToken.isNullOrBlank()) {
                                     try {
-                                        AuthApiClient.deleteAccount(BuildConfig.AUTH_API_BASE_URL, sessionToken)
+                                        AuthApiClient.deleteAccount(ServiceBookRepository.getAuthApiBaseUrl(), sessionToken)
                                     } catch (error: AuthApiException) {
                                         isDeleting = false
                                         if (error.statusCode == 401) {

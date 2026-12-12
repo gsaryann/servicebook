@@ -150,7 +150,7 @@ fun ServiceBookApp(
                 authStartError = null
                 val clientToken = ServiceBookRepository.getOrCreateAuthAttemptToken(phone, mode)
                 try {
-                    val request = AuthApiClient.createRequest(BuildConfig.AUTH_API_BASE_URL, phone, mode, clientToken)
+                    val request = AuthApiClient.createRequest(ServiceBookRepository.getAuthApiBaseUrl(), phone, mode, clientToken)
                     ServiceBookRepository.savePendingAuth(
                         requestId = request.requestId,
                         botUrl = request.botUrl,
