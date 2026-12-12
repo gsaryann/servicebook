@@ -748,9 +748,10 @@ fun CheckDataScreen(
                 color = TextPrimary
             )
             Spacer(modifier = Modifier.height(6.dp))
+            val isYandexProvider = ServiceBookRepository.getAuthProvider() == "yandex"
             Text(
                 text = if (hasYandexPhone) {
-                    if (savedProfile.firstName.isNotBlank()) {
+                    if (isYandexProvider) {
                         "Имя и фамилию можно изменить.\nТелефон получен из Яндекса."
                     } else {
                         "Укажите ваши данные для профиля.\nТелефон подтверждён через Telegram."
@@ -805,7 +806,7 @@ fun CheckDataScreen(
 
             if (hasYandexPhone) {
                 CustomInputField(
-                    label = if (savedProfile.firstName.isNotBlank()) "Телефон · получен из Яндекса" else "Телефон · подтверждён в Telegram",
+                    label = if (isYandexProvider) "Телефон · получен из Яндекса" else "Телефон · подтверждён в Telegram",
                     value = savedProfile.phone,
                     readOnly = true,
                     onValueChange = {}
