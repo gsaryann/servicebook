@@ -6,6 +6,8 @@ import os
 import secrets
 import shutil
 import sqlite3
+import sys
+import threading
 import time
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -30,6 +32,28 @@ MAX_REQUESTS_PER_MINUTE_PER_IP = 10
 ip_request_counts: dict[str, list[int]] = {}
 
 
+def _start_embedded_bot_if_configured() -> None:
+    """Start the Telegram polling bot in a daemon thread when BOT_TOKEN is set (e.g. single-service cloud deploy)."""
+    bot_token = os.getenv("BOT_TOKEN", "").strip()
+    if not bot_token:
+        return
+
+    bot_dir = BASE_DIR.parent / "bot"
+    if not (bot_dir / "telegram_bot.py").exists():
+        return
+
+    def _runner() -> None:
+        time.sleep(1.5)
+        port = os.getenv("PORT", "8000").strip() or "8000"
+        os.environ.setdefault("AUTH_API_URL", f"http://127.0.0.1:{port}")
+        if str(bot_dir) not in sys.path:
+            sys.path.insert(0, str(bot_dir))
+        import telegram_bot
+        telegram_bot.run_bot()
+
+    threading.Thread(target=_runner, name="servicebook-bot", daemon=True).start()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if len(BOT_SECRET) < 32:
@@ -38,6 +62,7 @@ async def lifespan(_: FastAPI):
         )
     init_db()
     _purge_trash()
+    _start_embedded_bot_if_configured()
     yield
 
 
