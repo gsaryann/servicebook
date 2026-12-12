@@ -10,7 +10,7 @@ val localProperties = Properties().apply {
     if (localFile.exists()) localFile.inputStream().use { load(it) }
 }
 val authApiBaseUrl = localProperties.getProperty("servicebook.authApiUrl")
-    ?.trim()?.takeIf { it.isNotEmpty() } ?: "http://10.0.2.2:8000"
+    ?.trim()?.takeIf { it.isNotEmpty() } ?: "https://servicebook-auth.onrender.com"
 val escapedAuthApiBaseUrl = authApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
 
 
