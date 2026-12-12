@@ -885,13 +885,109 @@ object ServiceBookRepository {
         }
         val scopedRecord = record.copy(carId = activeId, receiptDocId = docId)
         allRecords.add(0, scopedRecord)
+        val updatedCarMileage = maxOf(_car.value.mileage, scopedRecord.mileage)
         if (scopedRecord.mileage > _car.value.mileage) {
             _cars.value = _cars.value.map { c ->
                 if (c.id == activeId) c.copy(mileage = scopedRecord.mileage) else c
             }
             recalcRemindersForCar(activeId, scopedRecord.mileage, createIfEmpty = _car.value.brand.isNotBlank() && scopedRecord.mileage > 0)
         }
+        advanceMatchingRemindersOnRecord(activeId, scopedRecord, updatedCarMileage)
         syncActiveCarFlows()
+        saveCurrentAccount()
+    }
+
+    internal fun reminderMatchesRecord(reminderTitle: String, recordTitle: String, recordCategory: String): Boolean {
+        val rem = reminderTitle.trim().lowercase()
+        val rec = recordTitle.trim().lowercase()
+        val cat = recordCategory.trim().lowercase()
+        if (rem.isBlank()) return false
+
+        val keywordGroups = listOf(
+            listOf("масл"),
+            listOf("тормоз", "колод"),
+            listOf("шин", "резин", "колес"),
+            listOf("свеч"),
+            listOf("охлажд", "антифриз"),
+            listOf("грм", "ремен"),
+            listOf("акб", "аккумулятор")
+        )
+        for (group in keywordGroups) {
+            val remHas = group.any { rem.contains(it) }
+            val recHas = group.any { rec.contains(it) || cat.contains(it) }
+            if (remHas && recHas) return true
+        }
+        if (rec.length >= 4 && (rem.contains(rec) || rec.contains(rem))) return true
+        return false
+    }
+
+    private fun advanceMatchingRemindersOnRecord(carId: String, record: ServiceRecord, currentCarMileage: Int) {
+        val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+        val resetIds = mutableListOf<String>()
+        allReminders = allReminders.map { rem ->
+            if (rem.carId == carId && reminderMatchesRecord(rem.title, record.title, record.category)) {
+                val stepKm = rem.intervalKm.coerceAtLeast(1)
+                val stepMonths = rem.intervalMonths.coerceAtLeast(1).toLong()
+                val newTarget = record.mileage + stepKm
+                // Only advance forward so adding an old historical record never moves a future reminder backwards
+                if (newTarget > rem.targetMileage || rem.isOverdue) {
+                    val effectiveTarget = maxOf(newTarget, currentCarMileage + stepKm)
+                    val remaining = effectiveTarget - currentCarMileage
+                    resetIds.add(rem.id)
+                    rem.copy(
+                        targetMileage = effectiveTarget,
+                        remainingKm = remaining,
+                        targetDate = LocalDate.now().plusMonths(stepMonths).format(dateFmt),
+                        isOverdue = remaining <= 0,
+                        overdueDays = 0
+                    )
+                } else {
+                    rem
+                }
+            } else {
+                rem
+            }
+        }.toMutableList()
+        if (resetIds.isNotEmpty()) {
+            sharedPrefs?.edit()?.apply {
+                resetIds.forEach { id -> remove("notified_mileage_$id") }
+                apply()
+            }
+        }
+    }
+
+    fun completeReminder(reminderId: String, performedAtMileage: Int? = null) {
+        val activeId = _activeCarId.value
+        val targetRem = allReminders.firstOrNull { it.id == reminderId } ?: return
+        val carId = targetRem.carId
+        val currentCarMileage = _cars.value.firstOrNull { it.id == carId }?.mileage ?: _car.value.mileage
+        val baseMileage = maxOf(performedAtMileage ?: currentCarMileage, currentCarMileage)
+        if (performedAtMileage != null && performedAtMileage > currentCarMileage) {
+            _cars.value = _cars.value.map { c ->
+                if (c.id == carId) c.copy(mileage = performedAtMileage) else c
+            }
+            recalcRemindersForCar(carId, performedAtMileage, createIfEmpty = false)
+        }
+        val stepKm = targetRem.intervalKm.coerceAtLeast(1)
+        val stepMonths = targetRem.intervalMonths.coerceAtLeast(1).toLong()
+        val newTarget = baseMileage + stepKm
+        val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+        allReminders = allReminders.map { rem ->
+            if (rem.id == reminderId) {
+                val remaining = newTarget - baseMileage
+                rem.copy(
+                    targetMileage = newTarget,
+                    remainingKm = remaining,
+                    targetDate = LocalDate.now().plusMonths(stepMonths).format(dateFmt),
+                    isOverdue = remaining <= 0,
+                    overdueDays = 0
+                )
+            } else rem
+        }.toMutableList()
+        sharedPrefs?.edit()?.remove("notified_mileage_$reminderId")?.apply()
+        if (carId == activeId) {
+            syncActiveCarFlows()
+        }
         saveCurrentAccount()
     }
 
@@ -958,10 +1054,11 @@ object ServiceBookRepository {
         isReceipt: Boolean,
         filePath: String? = null
     ) {
+        val today = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
         val newDoc = DocumentItem(
             id = "doc-${System.currentTimeMillis()}",
             title = title.trim(),
-            date = "Сегодня",
+            date = today,
             fileFormat = format.uppercase(),
             fileSize = size,
             isReceipt = isReceipt,
@@ -1042,10 +1139,11 @@ object ServiceBookRepository {
         drawableResName: String = "receipt_oil",
         filePath: String? = null
     ) {
+        val today = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
         val newDoc = DocumentItem(
             id = "doc-${System.currentTimeMillis()}",
             title = title.trim(),
-            date = "Сегодня",
+            date = today,
             fileFormat = fileFormat.uppercase(),
             fileSize = fileSize,
             isReceipt = isReceipt,
@@ -1236,6 +1334,7 @@ object ServiceBookRepository {
                     .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 isOverdue = oilDiff <= 0,
                 intervalKm = 10000,
+                intervalMonths = 6,
                 carId = carId
             )
         )
@@ -1253,6 +1352,7 @@ object ServiceBookRepository {
                     .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 isOverdue = brakeDiff <= 0,
                 intervalKm = 30000,
+                intervalMonths = 12,
                 carId = carId
             )
         )
@@ -1266,9 +1366,11 @@ object ServiceBookRepository {
                 title = "Замена свечей зажигания",
                 targetMileage = nextPlugs,
                 remainingKm = plugsDiff,
-                targetDate = "Через 1 год",
+                targetDate = LocalDate.now().plusMonths(12)
+                    .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 isOverdue = plugsDiff <= 0,
                 intervalKm = 30000,
+                intervalMonths = 12,
                 carId = carId
             )
         )
@@ -1286,6 +1388,7 @@ object ServiceBookRepository {
                     .format(DateTimeFormatter.ofPattern("dd.MM.yyyy")),
                 isOverdue = coolantDiff <= 0,
                 intervalKm = 60000,
+                intervalMonths = 24,
                 carId = carId
             )
         )

@@ -120,11 +120,18 @@ fun RemindersScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Reminders cards
-            reminders.forEach { reminder ->
+            // Reminders cards (sorted most urgent first)
+            reminders.sortedBy { it.remainingKm }.forEach { reminder ->
+                val isOverdue = reminder.isOverdue || reminder.remainingKm <= 0
+                val overdueText = when {
+                    reminder.remainingKm < 0 -> "Просрочено на ${formatMileage(-reminder.remainingKm)} км"
+                    reminder.remainingKm == 0 -> "Пора на обслуживание · ${formatMileage(reminder.targetMileage)} км"
+                    reminder.overdueDays > 0 -> "Просрочено на ${reminder.overdueDays} дн."
+                    else -> "Требуется обслуживание"
+                }
                 val (bgColor, accentColor, statusText) = when {
-                    reminder.isOverdue -> Triple(RedLight, RedDanger, "Просрочено на ${reminder.overdueDays} дней")
-                    reminder.remainingKm < 1000 -> Triple(OrangeLight, OrangeAccent, "Через ${reminder.remainingKm} км · до ${reminder.targetDate}")
+                    isOverdue -> Triple(RedLight, RedDanger, overdueText)
+                    reminder.remainingKm < 1000 -> Triple(OrangeLight, OrangeAccent, "Через ${formatMileage(reminder.remainingKm)} км · до ${reminder.targetDate}")
                     else -> Triple(GreenLight, GreenSuccess, "Через ${formatMileage(reminder.remainingKm)} км · ${reminder.targetDate}")
                 }
 
@@ -151,19 +158,34 @@ fun RemindersScreen(
                             color = accentColor
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Настроить",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accentColor
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    tint = accentColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                             Text(
-                                text = "Настроить",
+                                text = "Выполнено ✓",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = accentColor
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(14.dp)
+                                color = GreenSuccess,
+                                modifier = Modifier
+                                    .clickable { ServiceBookRepository.completeReminder(reminder.id) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -453,6 +475,8 @@ fun EditReminderScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
+            var showDeleteConfirm by remember { mutableStateOf(false) }
+
             PrimaryButton(
                 text = "Сохранить напоминание",
                 enabled = isTargetKmValid && isTargetDateValid,
@@ -468,6 +492,72 @@ fun EditReminderScreen(
                     onSaved()
                 }
             )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            SecondaryButton(
+                text = "Отметить выполненным (+${formatMileage(reminder.intervalKm)} км)",
+                onClick = {
+                    ServiceBookRepository.completeReminder(reminder.id)
+                    onSaved()
+                }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Удалить напоминание",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = RedDanger,
+                    modifier = Modifier
+                        .clickable { showDeleteConfirm = true }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            if (showDeleteConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteConfirm = false },
+                    containerColor = SurfaceWhite,
+                    shape = RoundedCornerShape(24.dp),
+                    title = {
+                        Text(
+                            text = "Удалить напоминание?",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "Напоминание «${reminder.title}» будет удалено для этого автомобиля.",
+                            fontSize = 14.sp,
+                            color = TextSecondary
+                        )
+                    },
+                    confirmButton = {
+                        PrimaryButton(
+                            text = "Удалить",
+                            onClick = {
+                                showDeleteConfirm = false
+                                ServiceBookRepository.deleteReminder(reminder.id)
+                                onBack()
+                            }
+                        )
+                    },
+                    dismissButton = {
+                        SecondaryButton(
+                            text = "Отмена",
+                            onClick = { showDeleteConfirm = false }
+                        )
+                    }
+                )
+            }
         }
     }
 }

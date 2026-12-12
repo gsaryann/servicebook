@@ -64,6 +64,8 @@ import com.servicebook.ui.theme.BackgroundLight
 import com.servicebook.ui.theme.NavyCard
 import com.servicebook.ui.theme.OrangeAccent
 import com.servicebook.ui.theme.OrangeLight
+import com.servicebook.ui.theme.RedDanger
+import com.servicebook.ui.theme.RedLight
 import com.servicebook.ui.theme.SurfaceWhite
 import com.servicebook.ui.theme.TextPrimary
 import com.servicebook.ui.theme.TextSecondary
@@ -239,7 +241,7 @@ fun DashboardScreen(
     val carSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
-    val nearestReminder = reminders.firstOrNull { !it.isOverdue } ?: reminders.firstOrNull()
+    val nearestReminder = reminders.minByOrNull { it.remainingKm }
     val lastRecord = records.firstOrNull()
 
     Column(
@@ -420,31 +422,37 @@ fun DashboardScreen(
 
             // Nearest Maintenance Banner
             if (nearestReminder != null) {
+                val isOverdueBanner = nearestReminder.isOverdue || nearestReminder.remainingKm <= 0
+                val bannerContainer = if (isOverdueBanner) RedLight else OrangeLight
+                val bannerAccent = if (isOverdueBanner) RedDanger else OrangeAccent
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onAllRemindersClick() },
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = OrangeLight)
+                    colors = CardDefaults.cardColors(containerColor = bannerContainer)
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Text(
-                            text = "БЛИЖАЙШЕЕ ТО",
+                            text = if (isOverdueBanner) "ПРОСРОЧЕНО ТО" else "БЛИЖАЙШЕЕ ТО",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = OrangeAccent,
+                            color = bannerAccent,
                             letterSpacing = 1.sp
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (nearestReminder.remainingKm > 0) {
-                                "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
-                            } else {
-                                "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
+                            text = when {
+                                nearestReminder.remainingKm > 0 ->
+                                    "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
+                                nearestReminder.remainingKm == 0 ->
+                                    "${nearestReminder.title} · пора на обслуживание"
+                                else ->
+                                    "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
                             },
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
-                            color = OrangeAccent
+                            color = bannerAccent
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -462,13 +470,13 @@ fun DashboardScreen(
                                 text = "Все напоминания",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = OrangeAccent
+                                color = bannerAccent
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = null,
-                                tint = OrangeAccent,
+                                tint = bannerAccent,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
