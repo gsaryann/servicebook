@@ -125,9 +125,9 @@ fun AddCarScreen(
             val cleanYear = ValidationUtils.parseValidCarYear(year) ?: 0
             val cleanMileage = mileage.filter { it.isDigit() }.toIntOrNull() ?: 0
             val isYearValid = ValidationUtils.isValidCarYear(year)
-            val isMileageValid = cleanMileage > 0
+            val isMileageValid = ValidationUtils.isValidMileage(cleanMileage)
             val isBrandValid = ValidationUtils.isValidName(brand)
-            val isModelValid = model.trim().any { it.isLetterOrDigit() }
+            val isModelValid = ValidationUtils.isMeaningfulText(model)
 
             CustomInputField(
                 label = "Марка *",
@@ -165,7 +165,7 @@ fun AddCarScreen(
                 maxLength = 4,
                 placeholder = "2014",
                 isError = touchedYear && !isYearValid,
-                errorMessage = "Укажите год от 1950 до 2030",
+                errorMessage = "Укажите год от 1950 до ${ValidationUtils.maxAllowedCarYear()}",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = {
                     year = it
@@ -190,7 +190,7 @@ fun AddCarScreen(
                 maxLength = 7,
                 suffixText = "км",
                 isError = touchedMileage && !isMileageValid,
-                errorMessage = "Пробег должен быть больше 0",
+                errorMessage = "Укажите пробег от 1 до 2 000 000 км",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = {
                     mileage = it
@@ -730,14 +730,19 @@ fun DashboardScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
+                val isMileageTooHigh = parsedMileage > ValidationUtils.MAX_MILEAGE_KM
                 CustomInputField(
                     label = "",
                     value = inputMileage,
                     onlyDigits = true,
                     maxLength = 7,
                     suffixText = "км",
-                    isError = mileageError,
-                    errorMessage = "Новый пробег не может быть меньше текущего (${formatMileage(car.mileage)} км)",
+                    isError = mileageError || (inputMileage.isNotEmpty() && isMileageTooHigh),
+                    errorMessage = if (isMileageTooHigh) {
+                        "Пробег не может превышать 2 000 000 км"
+                    } else {
+                        "Новый пробег не может быть меньше текущего (${formatMileage(car.mileage)} км)"
+                    },
                     onValueChange = {
                         inputMileage = it
                         mileageError = false
@@ -760,7 +765,7 @@ fun DashboardScreen(
                                 .clip(RoundedCornerShape(20.dp))
                                 .clickable {
                                     val base = if (parsedMileage > 0) parsedMileage else car.mileage
-                                    inputMileage = (base + delta).coerceAtMost(9_999_999).toString()
+                                    inputMileage = (base + delta).coerceAtMost(ValidationUtils.MAX_MILEAGE_KM).toString()
                                     mileageError = false
                                 }
                         ) {
@@ -775,7 +780,7 @@ fun DashboardScreen(
                     }
                 }
 
-                if (nearestReminder != null && parsedMileage >= car.mileage) {
+                if (nearestReminder != null && parsedMileage in car.mileage..ValidationUtils.MAX_MILEAGE_KM) {
                     val remaining = nearestReminder.targetMileage - parsedMileage
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
@@ -793,10 +798,10 @@ fun DashboardScreen(
 
                 PrimaryButton(
                     text = "Сохранить",
-                    enabled = inputMileage.isNotEmpty(),
+                    enabled = inputMileage.isNotEmpty() && !isMileageTooHigh,
                     onClick = {
                         val newKm = parsedMileage
-                        if (newKm >= car.mileage) {
+                        if (newKm in car.mileage..ValidationUtils.MAX_MILEAGE_KM) {
                             ServiceBookRepository.updateMileage(newKm)
                             scope.launch { sheetState.hide() }.invokeOnCompletion {
                                 showMileageSheet = false

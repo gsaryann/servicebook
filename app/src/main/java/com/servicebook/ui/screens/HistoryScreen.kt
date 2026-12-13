@@ -648,11 +648,15 @@ fun EditRecordScreen(
                 .padding(horizontal = 24.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            val car by ServiceBookRepository.car.collectAsState()
+            val minYear = car.year.takeIf { it >= com.servicebook.util.ValidationUtils.MIN_CAR_YEAR }
+                ?: com.servicebook.util.ValidationUtils.MIN_CAR_YEAR
             val cleanMileage = mileageText.filter { it.isDigit() }.toIntOrNull() ?: 0
             val cleanPrice = priceText.filter { it.isDigit() }.toIntOrNull() ?: 0
-            val isTitleValid = title.trim().isNotEmpty()
-            val isDateValid = com.servicebook.util.ValidationUtils.isValidDate(date)
-            val isMileageValid = cleanMileage > 0
+            val isTitleValid = com.servicebook.util.ValidationUtils.isMeaningfulText(title)
+            val isDateValid = com.servicebook.util.ValidationUtils.isValidPastOrTodayDate(date, minYear = minYear)
+            val isMileageValid = com.servicebook.util.ValidationUtils.isValidMileage(cleanMileage)
+            val isPriceValid = com.servicebook.util.ValidationUtils.isValidPrice(cleanPrice)
 
             val editPlaceholders = remember(category) { placeholdersForCategory(category) }
 
@@ -694,8 +698,8 @@ fun EditRecordScreen(
                 label = "Дата *",
                 value = date,
                 placeholder = "ДД.ММ.ГГГГ",
-                isError = !com.servicebook.util.ValidationUtils.isValidDate(date),
-                errorMessage = "Укажите корректную дату ДД.ММ.ГГГГ",
+                isError = !isDateValid,
+                errorMessage = "Корректная дата от $minYear г. и не в будущем",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = { date = com.servicebook.util.ValidationUtils.formatDateInput(it) }
             )
@@ -707,8 +711,8 @@ fun EditRecordScreen(
                 onlyDigits = true,
                 maxLength = 7,
                 suffixText = "км",
-                isError = (mileageText.filter { it.isDigit() }.toIntOrNull() ?: 0) <= 0,
-                errorMessage = "Пробег должен быть больше 0",
+                isError = !isMileageValid,
+                errorMessage = "Укажите пробег от 1 до 2 000 000 км",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = { mileageText = it }
             )
@@ -718,8 +722,10 @@ fun EditRecordScreen(
                 label = "Стоимость",
                 value = priceText,
                 onlyDigits = true,
-                maxLength = 7,
+                maxLength = 8,
                 suffixText = "₽",
+                isError = !isPriceValid,
+                errorMessage = "Сумма не может превышать 10 000 000 ₽",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = { priceText = it }
             )
@@ -737,11 +743,15 @@ fun EditRecordScreen(
             Spacer(modifier = Modifier.height(24.dp))
         }
 
+        val carForSave by ServiceBookRepository.car.collectAsState()
+        val saveMinYear = carForSave.year.takeIf { it >= com.servicebook.util.ValidationUtils.MIN_CAR_YEAR }
+            ?: com.servicebook.util.ValidationUtils.MIN_CAR_YEAR
         val cleanMileage = mileageText.filter { it.isDigit() }.toIntOrNull() ?: 0
         val cleanPrice = priceText.filter { it.isDigit() }.toIntOrNull() ?: 0
-        val canSave = title.trim().isNotEmpty() &&
-            com.servicebook.util.ValidationUtils.isValidDate(date) &&
-            cleanMileage > 0
+        val canSave = com.servicebook.util.ValidationUtils.isMeaningfulText(title) &&
+            com.servicebook.util.ValidationUtils.isValidPastOrTodayDate(date, minYear = saveMinYear) &&
+            com.servicebook.util.ValidationUtils.isValidMileage(cleanMileage) &&
+            com.servicebook.util.ValidationUtils.isValidPrice(cleanPrice)
 
         Box(modifier = Modifier.padding(horizontal = 24.dp)) {
             PrimaryButton(

@@ -482,7 +482,7 @@ fun DocumentsScreen(
                     value = editTitleInput,
                     maxLength = 60,
                     placeholder = if (editIsReceipt) "Чек · Замена масла" else "Заказ-наряд · ТО",
-                    isError = editTitleInput.trim().isEmpty(),
+                    isError = !com.servicebook.util.ValidationUtils.isMeaningfulText(editTitleInput),
                     errorMessage = "Укажите название документа",
                     onValueChange = { editTitleInput = it }
                 )
@@ -513,7 +513,7 @@ fun DocumentsScreen(
 
                 PrimaryButton(
                     text = "Сохранить изменения",
-                    enabled = editTitleInput.trim().isNotEmpty(),
+                    enabled = com.servicebook.util.ValidationUtils.isMeaningfulText(editTitleInput),
                     onClick = {
                         ServiceBookRepository.updateDocument(
                             docId = currentEditDoc.id,

@@ -398,12 +398,15 @@ fun RemindersScreen(
             },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    val isNewTitleValid = ValidationUtils.isMeaningfulText(newTitle)
+                    val isIntervalKmValid = ValidationUtils.isValidIntervalKm(parsedKm)
+                    val isIntervalMonthsValid = ValidationUtils.isValidIntervalMonths(parsedMonths)
                     CustomInputField(
                         label = "Название *",
                         value = newTitle,
                         maxLength = 60,
                         placeholder = "Например: Замена масла АКПП",
-                        isError = touchedRemTitle && newTitle.trim().isEmpty(),
+                        isError = touchedRemTitle && !isNewTitleValid,
                         errorMessage = "Укажите название напоминания",
                         onValueChange = {
                             newTitle = it
@@ -417,8 +420,8 @@ fun RemindersScreen(
                         onlyDigits = true,
                         maxLength = 6,
                         suffixText = "км",
-                        isError = newIntervalKm.isNotEmpty() && parsedKm <= 0,
-                        errorMessage = "Укажите интервал больше 0",
+                        isError = newIntervalKm.isNotEmpty() && !isIntervalKmValid,
+                        errorMessage = "Укажите интервал от 500 до 250 000 км",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         onValueChange = { newIntervalKm = it }
                     )
@@ -429,8 +432,8 @@ fun RemindersScreen(
                         onlyDigits = true,
                         maxLength = 3,
                         suffixText = "мес.",
-                        isError = newIntervalMonths.isNotEmpty() && parsedMonths <= 0,
-                        errorMessage = "Укажите количество месяцев больше 0",
+                        isError = newIntervalMonths.isNotEmpty() && !isIntervalMonthsValid,
+                        errorMessage = "Укажите срок от 1 до 120 месяцев",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         onValueChange = { newIntervalMonths = it }
                     )
@@ -439,7 +442,9 @@ fun RemindersScreen(
             confirmButton = {
                 PrimaryButton(
                     text = "Добавить",
-                    enabled = newTitle.trim().isNotEmpty() && parsedKm > 0 && parsedMonths > 0,
+                    enabled = ValidationUtils.isMeaningfulText(newTitle) &&
+                        ValidationUtils.isValidIntervalKm(parsedKm) &&
+                        ValidationUtils.isValidIntervalMonths(parsedMonths),
                     onClick = {
                         ServiceBookRepository.addReminder(
                             title = newTitle.trim(),
@@ -592,9 +597,9 @@ fun EditReminderScreen(
         )
 
         Column(modifier = Modifier.padding(horizontal = 24.dp)) {
-            val isTitleValid = titleText.trim().isNotEmpty()
+            val isTitleValid = ValidationUtils.isMeaningfulText(titleText)
             val parsedTargetKm = targetKm.filter { it.isDigit() }.toIntOrNull() ?: 0
-            val isTargetKmValid = parsedTargetKm > 0
+            val isTargetKmValid = parsedTargetKm in 1..ValidationUtils.MAX_REMINDER_TARGET_KM
             val isTargetDateValid = targetDate.isBlank() || ValidationUtils.isValidDate(targetDate)
 
             CustomInputField(
@@ -615,7 +620,8 @@ fun EditReminderScreen(
                 maxLength = 7,
                 suffixText = "км",
                 isError = !isTargetKmValid,
-                errorMessage = "Укажите пробег больше 0",
+                errorMessage = "Укажите пробег от 1 до 2 500 000 км",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = { targetKm = it }
             )
             Spacer(modifier = Modifier.height(14.dp))
@@ -626,6 +632,7 @@ fun EditReminderScreen(
                 placeholder = "ДД.ММ.ГГГГ",
                 isError = !isTargetDateValid,
                 errorMessage = "Укажите корректную дату ДД.ММ.ГГГГ",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = { targetDate = ValidationUtils.formatDateInput(it) }
             )
 
@@ -843,7 +850,7 @@ fun LastServiceSetupSheet(
         val km = lastMileageMap[tpl.key]?.toIntOrNull()
         val dateDigits = lastDateDigitsMap[tpl.key].orEmpty()
         val kmOk = km != null && km in 0..currentMileage
-        val dateOk = dateDigits.isEmpty() || ValidationUtils.isValidDateDigits(dateDigits)
+        val dateOk = dateDigits.isEmpty() || ValidationUtils.isValidPastOrTodayDateDigits(dateDigits)
         kmOk && dateOk
     }
 
@@ -883,7 +890,7 @@ fun LastServiceSetupSheet(
                 val dateDigits = lastDateDigitsMap[tpl.key].orEmpty()
                 val parsedKm = kmText.toIntOrNull()
                 val kmError = isChecked && kmText.isNotEmpty() && (parsedKm == null || parsedKm > currentMileage)
-                val dateError = isChecked && dateDigits.isNotEmpty() && !ValidationUtils.isValidDateDigits(dateDigits)
+                val dateError = isChecked && dateDigits.isNotEmpty() && !ValidationUtils.isValidPastOrTodayDateDigits(dateDigits)
 
                 Card(
                     modifier = Modifier

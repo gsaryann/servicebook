@@ -2,6 +2,32 @@ package com.servicebook.util
 
 object ValidationUtils {
 
+    const val MIN_CAR_YEAR = 1950
+    const val MAX_MILEAGE_KM = 2_000_000
+    const val MAX_REMINDER_TARGET_KM = 2_500_000
+    const val MAX_PRICE_RUB = 10_000_000
+    const val MIN_INTERVAL_KM = 500
+    const val MAX_INTERVAL_KM = 250_000
+    const val MIN_INTERVAL_MONTHS = 1
+    const val MAX_INTERVAL_MONTHS = 120
+    const val MIN_DRIVER_AGE = 14
+    const val MAX_DRIVER_AGE = 105
+
+    fun maxAllowedCarYear(): Int = java.time.LocalDate.now().year + 1
+
+    fun isMeaningfulText(input: String): Boolean {
+        val trimmed = input.trim()
+        return trimmed.isNotEmpty() && trimmed.any { it.isLetterOrDigit() }
+    }
+
+    fun isValidMileage(km: Int): Boolean = km in 1..MAX_MILEAGE_KM
+
+    fun isValidPrice(price: Int): Boolean = price in 0..MAX_PRICE_RUB
+
+    fun isValidIntervalKm(km: Int): Boolean = km in MIN_INTERVAL_KM..MAX_INTERVAL_KM
+
+    fun isValidIntervalMonths(months: Int): Boolean = months in MIN_INTERVAL_MONTHS..MAX_INTERVAL_MONTHS
+
     /**
      * Filters input to Russian & Latin letters, spaces, and hyphens.
      */
@@ -123,19 +149,44 @@ object ValidationUtils {
         return day <= maxDays
     }
 
-    fun isValidBirthDateDigits(rawDigits: String): Boolean {
+    fun isValidPastOrTodayDate(
+        dateString: String,
+        today: java.time.LocalDate = java.time.LocalDate.now(),
+        minYear: Int = MIN_CAR_YEAR
+    ): Boolean {
+        if (!isValidDate(dateString)) return false
+        return try {
+            val fmt = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")
+            val parsed = java.time.LocalDate.parse(dateString.trim(), fmt)
+            parsed.year >= minYear && !parsed.isAfter(today)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isValidPastOrTodayDateDigits(
+        rawDigits: String,
+        today: java.time.LocalDate = java.time.LocalDate.now(),
+        minYear: Int = MIN_CAR_YEAR
+    ): Boolean {
         if (!isValidDateDigits(rawDigits)) return false
-        val day = rawDigits.substring(0, 2).toInt()
-        val month = rawDigits.substring(2, 4).toInt()
-        val year = rawDigits.substring(4, 8).toInt()
-        val now = java.util.Calendar.getInstance()
-        val curYear = now.get(java.util.Calendar.YEAR)
-        val curMonth = now.get(java.util.Calendar.MONTH) + 1
-        val curDay = now.get(java.util.Calendar.DAY_OF_MONTH)
-        if (year > curYear) return false
-        if (year == curYear && month > curMonth) return false
-        if (year == curYear && month == curMonth && day > curDay) return false
-        return true
+        return isValidPastOrTodayDate(formatDigitsToDate(rawDigits), today, minYear)
+    }
+
+    fun isValidBirthDateDigits(
+        rawDigits: String,
+        today: java.time.LocalDate = java.time.LocalDate.now()
+    ): Boolean {
+        if (!isValidDateDigits(rawDigits)) return false
+        return try {
+            val fmt = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")
+            val birth = java.time.LocalDate.parse(formatDigitsToDate(rawDigits), fmt)
+            val earliest = today.minusYears(MAX_DRIVER_AGE.toLong())
+            val latest = today.minusYears(MIN_DRIVER_AGE.toLong())
+            !birth.isBefore(earliest) && !birth.isAfter(latest)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun formatDigitsToDate(rawDigits: String): String {
@@ -155,14 +206,14 @@ object ValidationUtils {
     }
 
     /**
-     * Parses and validates a car manufacturing year (1950..2030 inclusive).
+     * Parses and validates a car manufacturing year (1950..currentYear+1 inclusive).
      * Returns null if empty, non-numeric, or out of range.
      */
     fun parseValidCarYear(input: String): Int? {
         val trimmed = input.trim()
         if (trimmed.isEmpty() || !trimmed.all { it.isDigit() }) return null
         val year = trimmed.toIntOrNull() ?: return null
-        return if (year in 1950..2030) year else null
+        return if (year in MIN_CAR_YEAR..maxAllowedCarYear()) year else null
     }
 
     fun isValidCarYear(input: String): Boolean {

@@ -9,15 +9,17 @@ import org.junit.Test
 class ValidationUtilsTest {
 
     @Test
-    fun `car year validation accepts 1950 to 2030 inclusive`() {
+    fun `car year validation accepts 1950 to maxAllowedCarYear inclusive`() {
+        val maxYear = ValidationUtils.maxAllowedCarYear()
         assertTrue(ValidationUtils.isValidCarYear("1950"))
         assertEquals(1950, ValidationUtils.parseValidCarYear("1950"))
 
         assertTrue(ValidationUtils.isValidCarYear("2014"))
         assertEquals(2014, ValidationUtils.parseValidCarYear("2014"))
 
-        assertTrue(ValidationUtils.isValidCarYear("2030"))
-        assertEquals(2030, ValidationUtils.parseValidCarYear("2030"))
+        assertTrue(ValidationUtils.isValidCarYear(maxYear.toString()))
+        assertEquals(maxYear, ValidationUtils.parseValidCarYear(maxYear.toString()))
+        assertFalse(ValidationUtils.isValidCarYear((maxYear + 1).toString()))
     }
 
     @Test

@@ -163,4 +163,42 @@ class NotesAndDocumentsTest {
         ServiceBookRepository.toggleChecklistItem("winter_battery")
         assertFalse("winter_battery" in ServiceBookRepository.checkedChecklistIds.value)
     }
+
+    @Test
+    fun domainValidationRulesRejectUnrealisticInputs() {
+        val today = java.time.LocalDate.of(2026, 12, 14)
+
+        // Mileage bounds (1..2_000_000)
+        assertFalse(com.servicebook.util.ValidationUtils.isValidMileage(0))
+        assertTrue(com.servicebook.util.ValidationUtils.isValidMileage(68400))
+        assertFalse(com.servicebook.util.ValidationUtils.isValidMileage(2_500_000))
+
+        // Price bounds (0..10_000_000)
+        assertTrue(com.servicebook.util.ValidationUtils.isValidPrice(0))
+        assertTrue(com.servicebook.util.ValidationUtils.isValidPrice(6850))
+        assertFalse(com.servicebook.util.ValidationUtils.isValidPrice(15_000_000))
+
+        // Intervals (500..250_000 km, 1..120 months)
+        assertFalse(com.servicebook.util.ValidationUtils.isValidIntervalKm(100))
+        assertTrue(com.servicebook.util.ValidationUtils.isValidIntervalKm(10000))
+        assertFalse(com.servicebook.util.ValidationUtils.isValidIntervalKm(500000))
+        assertFalse(com.servicebook.util.ValidationUtils.isValidIntervalMonths(0))
+        assertTrue(com.servicebook.util.ValidationUtils.isValidIntervalMonths(12))
+        assertFalse(com.servicebook.util.ValidationUtils.isValidIntervalMonths(200))
+
+        // Past or today service dates (reject future & before car year)
+        assertTrue(com.servicebook.util.ValidationUtils.isValidPastOrTodayDate("14.12.2026", today, minYear = 2019))
+        assertFalse(com.servicebook.util.ValidationUtils.isValidPastOrTodayDate("15.12.2026", today, minYear = 2019))
+        assertFalse(com.servicebook.util.ValidationUtils.isValidPastOrTodayDate("10.05.2015", today, minYear = 2019))
+
+        // Birth date (age 14..105)
+        assertTrue(com.servicebook.util.ValidationUtils.isValidBirthDateDigits("15052000", today))
+        assertFalse(com.servicebook.util.ValidationUtils.isValidBirthDateDigits("01012025", today))
+        assertFalse(com.servicebook.util.ValidationUtils.isValidBirthDateDigits("01011900", today))
+
+        // Meaningful text (reject punctuation-only / blank)
+        assertTrue(com.servicebook.util.ValidationUtils.isMeaningfulText("Замена масла"))
+        assertFalse(com.servicebook.util.ValidationUtils.isMeaningfulText("..."))
+        assertFalse(com.servicebook.util.ValidationUtils.isMeaningfulText("   "))
+    }
 }

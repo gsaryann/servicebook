@@ -248,7 +248,7 @@ fun AddRecordStep1Screen(
                     value = customTitle,
                     maxLength = 60,
                     placeholder = "Например: Замена свечей зажигания",
-                    isError = touchedCustomTitle && customTitle.trim().isEmpty(),
+                    isError = touchedCustomTitle && !ValidationUtils.isMeaningfulText(customTitle),
                     errorMessage = "Укажите название работы",
                     onValueChange = {
                         customTitle = it
@@ -360,11 +360,12 @@ fun AddRecordStep2Screen(
     var touchedPrice by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
 
-    val isDateValid = ValidationUtils.isValidDate(date)
+    val minYear = car.year.takeIf { it >= ValidationUtils.MIN_CAR_YEAR } ?: ValidationUtils.MIN_CAR_YEAR
+    val isDateValid = ValidationUtils.isValidPastOrTodayDate(date, minYear = minYear)
     val mileageInt = mileageText.toIntOrNull() ?: 0
-    val isMileageValid = mileageInt > 0
+    val isMileageValid = ValidationUtils.isValidMileage(mileageInt)
     val priceInt = priceText.toIntOrNull() ?: -1
-    val isPriceValid = priceInt >= 0
+    val isPriceValid = ValidationUtils.isValidPrice(priceInt)
 
     val isFormValid = isDateValid && isMileageValid && isPriceValid
 
@@ -411,7 +412,7 @@ fun AddRecordStep2Screen(
                 value = date,
                 placeholder = "ДД.ММ.ГГГГ",
                 isError = !isDateValid,
-                errorMessage = "Укажите корректную дату ДД.ММ.ГГГГ",
+                errorMessage = "Корректная дата от $minYear г. и не в будущем",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = { date = ValidationUtils.formatDateInput(it) }
             )
@@ -425,7 +426,7 @@ fun AddRecordStep2Screen(
                 maxLength = 7,
                 suffixText = "км",
                 isError = !isMileageValid,
-                errorMessage = "Пробег должен быть больше 0",
+                errorMessage = "Укажите пробег от 1 до 2 000 000 км",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = { mileageText = it }
             )
@@ -439,7 +440,7 @@ fun AddRecordStep2Screen(
                 maxLength = 8,
                 suffixText = "₽",
                 isError = touchedPrice && !isPriceValid,
-                errorMessage = "Укажите стоимость (цифры)",
+                errorMessage = "Укажите сумму от 0 до 10 000 000 ₽",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = {
                     priceText = it

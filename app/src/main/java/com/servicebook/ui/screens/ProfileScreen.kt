@@ -503,7 +503,7 @@ fun ProfileScreen(
                     maxLength = 8,
                     visualTransformation = DateVisualTransformation(),
                     isError = !isBirthDateValid,
-                    errorMessage = "Корректная дата ДД.ММ.ГГГГ (не в будущем)",
+                    errorMessage = "Возраст от 14 до 105 лет (ДД.ММ.ГГГГ)",
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
                     ),
