@@ -555,7 +555,7 @@ fun NotesScreen() {
                                         .size(22.dp)
                                         .clip(CircleShape)
                                         .background(Color.Black.copy(alpha = 0.65f))
-                                        .clickable { draftImages = draftImages.filterNot { it == path } },
+                                        .clickable { draftImages = draftImages.filterIndexed { i, _ -> i != index } },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(

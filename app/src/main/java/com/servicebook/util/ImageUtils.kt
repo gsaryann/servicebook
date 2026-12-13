@@ -27,6 +27,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 object ImageUtils {
 
@@ -35,7 +36,8 @@ object ImageUtils {
      */
     fun saveBitmapToFile(context: Context, bitmap: Bitmap, prefix: String = "receipt"): Pair<String, String> {
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-        val fileName = "${prefix}_$timeStamp.jpg"
+        val uniqueSuffix = UUID.randomUUID().toString().take(8)
+        val fileName = "${prefix}_${timeStamp}_${uniqueSuffix}.jpg"
         val file = File(context.filesDir, fileName)
 
         FileOutputStream(file).use { out ->
@@ -57,8 +59,9 @@ object ImageUtils {
     ): Pair<String, String>? {
         return try {
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val uniqueSuffix = UUID.randomUUID().toString().take(8)
             val safeExt = extension.trimStart('.').ifBlank { "jpg" }
-            val fileName = "${prefix}_$timeStamp.$safeExt"
+            val fileName = "${prefix}_${timeStamp}_${uniqueSuffix}.$safeExt"
             val file = File(context.filesDir, fileName)
 
             context.contentResolver.openInputStream(uri)?.use { input ->
