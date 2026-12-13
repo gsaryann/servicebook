@@ -201,4 +201,45 @@ class NotesAndDocumentsTest {
         assertFalse(com.servicebook.util.ValidationUtils.isMeaningfulText("..."))
         assertFalse(com.servicebook.util.ValidationUtils.isMeaningfulText("   "))
     }
+
+    @Test
+    fun logoutClearsChecklistAndProvidersAndDeleteDocumentUnlinksRecordAndDeleteCarWorks() {
+        ServiceBookRepository.saveAuthProvider("telegram")
+        ServiceBookRepository.toggleChecklistItem("winter_battery")
+        assertTrue("winter_battery" in ServiceBookRepository.checkedChecklistIds.value)
+        assertTrue("telegram" in ServiceBookRepository.linkedAuthProviders.value)
+
+        // Add record with receipt, then delete document -> record receipt link must be cleared
+        ServiceBookRepository.addRecord(
+            com.servicebook.model.ServiceRecord(
+                id = "rec-del-doc",
+                title = "Замена масла",
+                category = "Масло",
+                date = "14.12.2026",
+                mileage = 16000,
+                price = 5000,
+                note = "",
+                receiptFileName = "check.jpg",
+                receiptFilePath = "/tmp/check.jpg"
+            )
+        )
+        val doc = ServiceBookRepository.documents.value.first()
+        ServiceBookRepository.deleteDocument(doc.id)
+        val recAfter = ServiceBookRepository.records.value.first { it.id == "rec-del-doc" }
+        assertEquals(null, recAfter.receiptDocId)
+        assertEquals("", recAfter.receiptFileName)
+        assertEquals(null, recAfter.receiptFilePath)
+
+        // Add second car and delete it -> switches back cleanly to first car
+        val car2 = ServiceBookRepository.addNewCar("Kia", "Rio", 2020, "1.6", 42000)
+        assertEquals(2, ServiceBookRepository.cars.value.size)
+        ServiceBookRepository.deleteCar(car2.id)
+        assertEquals(1, ServiceBookRepository.cars.value.size)
+        assertEquals("Lada", ServiceBookRepository.car.value.brand)
+
+        // Logout clears checklist & linked providers in memory
+        ServiceBookRepository.logout()
+        assertTrue(ServiceBookRepository.checkedChecklistIds.value.isEmpty())
+        assertTrue(ServiceBookRepository.linkedAuthProviders.value.isEmpty())
+    }
 }

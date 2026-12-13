@@ -170,7 +170,7 @@ fun ServiceBookApp(
                         // The TelegramAuthScreen keeps an explicit button to open the bot again.
                     }
                 } catch (error: Exception) {
-                    authStartError = error.message ?: "Не удалось подключиться к локальному серверу ServiceBook."
+                    authStartError = error.message ?: "Не удалось подключиться к серверу авторизации ServiceBook."
                 } finally {
                     isAuthStarting = false
                 }
@@ -231,6 +231,11 @@ fun ServiceBookApp(
             val isServiceBookScheme = (uri.scheme == "servicebook" && uri.host == "auth")
 
             if (isYandexScheme || isYandexHttps || isServiceBookScheme) {
+                onDeepLinkConsumed()
+                // Security: ignore external OAuth deep links when a user session is already active
+                if (ServiceBookRepository.isLoggedIn.value) {
+                    return@LaunchedEffect
+                }
                 val fragment = uri.fragment ?: ""
                 val query = uri.query ?: ""
                 val combined = "$fragment&$query"
@@ -238,7 +243,6 @@ fun ServiceBookApp(
                     .firstOrNull { it.startsWith("access_token=") }
                     ?.substringAfter("access_token=")
 
-                onDeepLinkConsumed()
                 if (!token.isNullOrBlank()) {
                     ServiceBookRepository.saveYandexAccessToken(token)
                     ServiceBookRepository.saveAuthProvider("yandex")

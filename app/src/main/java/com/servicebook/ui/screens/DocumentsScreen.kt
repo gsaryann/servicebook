@@ -572,7 +572,7 @@ fun DocumentsScreen(
                 PrimaryButton(
                     text = "Удалить",
                     onClick = {
-                        ServiceBookRepository.deleteDocument(currentEditDoc.id)
+                        ServiceBookRepository.deleteDocument(currentEditDoc.id, context = context)
                         showDeleteDocConfirm = false
                         editingDoc = null
                     }

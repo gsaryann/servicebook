@@ -30,6 +30,16 @@ STALE_REQUEST_PURGE_SECONDS = 3600
 MAX_REQUESTS_PER_MINUTE_PER_IP = 10
 
 ip_request_counts: dict[str, list[int]] = {}
+_rate_limit_lock = threading.Lock()
+
+
+def _extract_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded:
+        first_ip = forwarded.split(",")[0].strip()
+        if first_ip:
+            return first_ip
+    return request.client.host if request.client else "127.0.0.1"
 
 
 def _start_embedded_bot_if_configured() -> None:
@@ -236,25 +246,26 @@ def health() -> dict[str, str]:
 
 @app.post("/auth/requests", response_model=AuthRequestOut)
 def create_auth_request(payload: CreateAuthRequest, request: Request) -> AuthRequestOut:
-    client_ip = request.client.host if request.client else "127.0.0.1"
+    client_ip = _extract_client_ip(request)
     now = int(time.time())
 
-    stale_ips = [
-        ip for ip, ts_list in ip_request_counts.items()
-        if not any(now - t < 60 for t in ts_list)
-    ]
-    for stale_ip in stale_ips:
-        del ip_request_counts[stale_ip]
+    with _rate_limit_lock:
+        stale_ips = [
+            ip for ip, ts_list in ip_request_counts.items()
+            if not any(now - t < 60 for t in ts_list)
+        ]
+        for stale_ip in stale_ips:
+            del ip_request_counts[stale_ip]
 
-    history = [t for t in ip_request_counts.get(client_ip, []) if now - t < 60]
-    if len(history) >= MAX_REQUESTS_PER_MINUTE_PER_IP:
+        history = [t for t in ip_request_counts.get(client_ip, []) if now - t < 60]
+        if len(history) >= MAX_REQUESTS_PER_MINUTE_PER_IP:
+            ip_request_counts[client_ip] = history
+            raise HTTPException(
+                status_code=429,
+                detail="Слишком много запросов. Пожалуйста, подождите минуту перед повторной попыткой."
+            )
+        history.append(now)
         ip_request_counts[client_ip] = history
-        raise HTTPException(
-            status_code=429,
-            detail="Слишком много запросов. Пожалуйста, подождите минуту перед повторной попыткой."
-        )
-    history.append(now)
-    ip_request_counts[client_ip] = history
 
     phone = normalize_phone(payload.phone)
     request_id = secrets.token_urlsafe(24)

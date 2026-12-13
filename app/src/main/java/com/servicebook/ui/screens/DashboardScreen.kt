@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MenuBook
@@ -36,10 +37,12 @@ import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -209,6 +212,8 @@ fun AddCarScreen(
             Spacer(modifier = Modifier.height(36.dp))
 
             var showToSetupSheet by remember { mutableStateOf(false) }
+    var carPendingDelete by remember { mutableStateOf<com.servicebook.model.Car?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
             var savedCarMileage by remember { mutableStateOf(0) }
 
             PrimaryButton(
@@ -270,6 +275,8 @@ fun DashboardScreen(
     var showCarSwitcherSheet by remember { mutableStateOf(false) }
     var showSeasonChecklistSheet by remember { mutableStateOf(false) }
     var showToSetupSheet by remember { mutableStateOf(false) }
+    var carPendingDelete by remember { mutableStateOf<com.servicebook.model.Car?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     var showDriverGuideSheet by remember { mutableStateOf(false) }
     val currentSeason = remember { currentSeasonForMonth() }
     var inputMileage by remember(car.mileage) { mutableStateOf(if (car.mileage > 0) car.mileage.toString() else "") }
@@ -918,6 +925,17 @@ fun DashboardScreen(
                                         tint = OrangeAccent
                                     )
                                 }
+                                IconButton(
+                                    onClick = { carPendingDelete = item },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Удалить авто",
+                                        tint = RedDanger,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -936,6 +954,48 @@ fun DashboardScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    val pendingCarDel = carPendingDelete
+    if (pendingCarDel != null) {
+        AlertDialog(
+            onDismissRequest = { carPendingDelete = null },
+            containerColor = SurfaceWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Удалить автомобиль?",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Автомобиль «${pendingCarDel.brand} ${pendingCarDel.model}» и все его записи ТО, документы, напоминания и заметки будут удалены.",
+                    fontSize = 14.sp,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                PrimaryButton(
+                    text = "Удалить",
+                    onClick = {
+                        ServiceBookRepository.deleteCar(pendingCarDel.id, context = context)
+                        carPendingDelete = null
+                        if (ServiceBookRepository.cars.value.isEmpty()) {
+                            showCarSwitcherSheet = false
+                        }
+                    }
+                )
+            },
+            dismissButton = {
+                SecondaryButton(
+                    text = "Отмена",
+                    onClick = { carPendingDelete = null }
+                )
+            }
+        )
     }
 
     if (showToSetupSheet) {

@@ -95,7 +95,7 @@ class ServiceBookBot:
                 detail = "API request rejected"
             raise ApiError(error.code, detail) from None
         except (urllib.error.URLError, TimeoutError, OSError):
-            raise ApiError(0, "Не удалось связаться с локальным сервером ServiceBook") from None
+            raise ApiError(0, "Не удалось связаться с сервером авторизации ServiceBook") from None
 
     def _send_message(
         self, chat_id: int, text: str, reply_markup: dict[str, Any] | None = None

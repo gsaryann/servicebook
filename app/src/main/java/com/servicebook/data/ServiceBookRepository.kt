@@ -879,6 +879,7 @@ object ServiceBookRepository {
                 birthDate = existing.birthDate.ifBlank { formattedBirth },
                 phone = existing.phone.ifBlank { cleanPhone }
             )
+            _linkedAuthProviders.value = _linkedAuthProviders.value + "yandex"
             _isLoggedIn.value = true
             saveCurrentAccount()
         } else {
@@ -894,11 +895,14 @@ object ServiceBookRepository {
             allReminders = mutableListOf()
             allDocuments = mutableListOf()
             allNotes = mutableListOf()
+            allChecklistCheckedIds = mutableSetOf()
             _car.value = Car("", "", 0, "", 0)
             _records.value = emptyList()
             _reminders.value = emptyList()
             _documents.value = emptyList()
             _notes.value = emptyList()
+            _checkedChecklistIds.value = emptySet()
+            _linkedAuthProviders.value = setOf("yandex")
             _isLoggedIn.value = false
         }
     }
@@ -1410,11 +1414,44 @@ object ServiceBookRepository {
         saveCurrentAccount()
     }
 
-    fun deleteDocument(docId: String) {
+    fun deleteCar(carId: String, context: Context? = null) {
+        val remainingCars = _cars.value.filterNot { it.id == carId }
+        val removedFiles = buildList {
+            allRecords.filter { it.carId == carId }.mapNotNull { it.receiptFilePath }.forEach { add(it) }
+            allDocuments.filter { it.carId == carId }.mapNotNull { it.filePath }.forEach { add(it) }
+            allNotes.filter { it.carId == carId }.flatMap { it.imagePaths }.forEach { add(it) }
+        }
+        allRecords.removeAll { it.carId == carId }
+        allReminders.removeAll { it.carId == carId }
+        allDocuments.removeAll { it.carId == carId }
+        allNotes.removeAll { it.carId == carId }
+        val prefix = "$carId:"
+        allChecklistCheckedIds.removeAll { it.startsWith(prefix) }
+        _cars.value = remainingCars
+        _activeCarId.value = remainingCars.firstOrNull()?.id ?: "car-1"
+        if (context != null && removedFiles.isNotEmpty()) {
+            deleteUnreferencedFiles(context, removedFiles)
+        }
+        syncActiveCarFlows()
+        saveCurrentAccount()
+    }
+
+    fun deleteDocument(docId: String, context: Context? = null) {
+        val targetDoc = allDocuments.firstOrNull { it.id == docId }
         allDocuments.removeAll { it.id == docId }
         allRecords = allRecords.map { rec ->
-            if (rec.receiptDocId == docId) rec.copy(receiptDocId = null) else rec
+            if (rec.receiptDocId == docId || (targetDoc?.filePath != null && rec.receiptFilePath == targetDoc.filePath)) {
+                rec.copy(
+                    receiptDocId = null,
+                    receiptFileName = "",
+                    receiptFileSize = "",
+                    receiptFilePath = null
+                )
+            } else rec
         }.toMutableList()
+        if (context != null && !targetDoc?.filePath.isNullOrBlank()) {
+            deleteUnreferencedFiles(context, listOf(targetDoc!!.filePath!!))
+        }
         syncActiveCarFlows()
         saveCurrentAccount()
     }
@@ -1502,11 +1539,14 @@ object ServiceBookRepository {
         allReminders = mutableListOf()
         allDocuments = mutableListOf()
         allNotes = mutableListOf()
+        allChecklistCheckedIds = mutableSetOf()
         _car.value = Car("", "", 0, "", 0)
         _records.value = emptyList()
         _reminders.value = emptyList()
         _documents.value = emptyList()
         _notes.value = emptyList()
+        _checkedChecklistIds.value = emptySet()
+        _linkedAuthProviders.value = emptySet()
         _notificationsEnabled.value = true
         clearPendingAuth()
         clearAuthAttemptToken()
@@ -1586,11 +1626,14 @@ object ServiceBookRepository {
         allReminders = mutableListOf()
         allDocuments = mutableListOf()
         allNotes = mutableListOf()
+        allChecklistCheckedIds = mutableSetOf()
         _car.value = Car("", "", 0, "", 0)
         _records.value = emptyList()
         _reminders.value = emptyList()
         _documents.value = emptyList()
         _notes.value = emptyList()
+        _checkedChecklistIds.value = emptySet()
+        _linkedAuthProviders.value = emptySet()
         _notificationsEnabled.value = true
     }
 

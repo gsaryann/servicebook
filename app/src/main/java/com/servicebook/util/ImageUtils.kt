@@ -31,6 +31,8 @@ import java.util.UUID
 
 object ImageUtils {
 
+    const val MAX_IMPORT_FILE_BYTES: Long = 15L * 1024L * 1024L
+
     /**
      * Saves a camera-captured Bitmap to internal storage and returns Pair(absoluteFilePath, fileSizeFormatted).
      */
@@ -64,10 +66,27 @@ object ImageUtils {
             val fileName = "${prefix}_${timeStamp}_${uniqueSuffix}.$safeExt"
             val file = File(context.filesDir, fileName)
 
+            var totalBytes = 0L
+            var exceeded = false
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(file).use { output ->
-                    input.copyTo(output)
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        totalBytes += read
+                        if (totalBytes > MAX_IMPORT_FILE_BYTES) {
+                            exceeded = true
+                            break
+                        }
+                        output.write(buffer, 0, read)
+                    }
                 }
+            } ?: return null
+
+            if (exceeded || totalBytes == 0L) {
+                file.delete()
+                return null
             }
 
             val sizeFormatted = formatFileSize(file.length())
