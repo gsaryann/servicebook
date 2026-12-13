@@ -39,8 +39,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.servicebook.data.ServiceBookRepository
 import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.theme.BackgroundLight
 import com.servicebook.ui.theme.ChipUnselected
@@ -383,7 +384,8 @@ fun SeasonalChecklistSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val items = remember(season) { seasonalChecklistFor(season) }
-    val checkedMap = remember(season) { mutableStateMapOf<String, Boolean>() }
+    val checkedIds by ServiceBookRepository.checkedChecklistIds.collectAsState()
+    val doneCount = items.count { it.id in checkedIds }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -398,12 +400,26 @@ fun SeasonalChecklistSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
-            Text(
-                text = season.sheetTitle,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = season.sheetTitle,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "$doneCount / ${items.size}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NavyPrimary
+                )
+            }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = season.sheetSubtitle,
@@ -413,14 +429,14 @@ fun SeasonalChecklistSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             items.forEach { item ->
-                val isChecked = checkedMap[item.id] == true
+                val isChecked = item.id in checkedIds
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 5.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(BackgroundLight)
-                        .clickable { checkedMap[item.id] = !isChecked }
+                        .clickable { ServiceBookRepository.toggleChecklistItem(item.id) }
                         .padding(14.dp),
                     verticalAlignment = Alignment.Top
                 ) {

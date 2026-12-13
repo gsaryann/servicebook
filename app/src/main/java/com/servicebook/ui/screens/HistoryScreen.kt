@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
 import com.servicebook.ui.components.CustomInputField
+import com.servicebook.ui.components.MultilineInputField
 import com.servicebook.ui.components.PrimaryButton
 import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.components.TopBarHeader
@@ -642,6 +644,7 @@ fun EditRecordScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .imePadding()
                 .padding(horizontal = 24.dp)
                 .verticalScroll(rememberScrollState())
         ) {
@@ -651,11 +654,13 @@ fun EditRecordScreen(
             val isDateValid = com.servicebook.util.ValidationUtils.isValidDate(date)
             val isMileageValid = cleanMileage > 0
 
+            val editPlaceholders = remember(category) { placeholdersForCategory(category) }
+
             CustomInputField(
                 label = "Название работы *",
                 value = title,
                 maxLength = 60,
-                placeholder = "Например: Замена масла",
+                placeholder = editPlaceholders.titlePlaceholder,
                 isError = !isTitleValid,
                 errorMessage = "Укажите название работы",
                 onValueChange = { title = it }
@@ -720,11 +725,12 @@ fun EditRecordScreen(
             )
 
             Spacer(modifier = Modifier.height(14.dp))
-            CustomInputField(
+            MultilineInputField(
                 label = "Заметка",
                 value = note,
-                maxLength = 80,
-                placeholder = "Детали работы, артикулы...",
+                maxLength = 300,
+                boxHeight = 96.dp,
+                placeholder = editPlaceholders.notePlaceholder,
                 onValueChange = { note = it }
             )
 

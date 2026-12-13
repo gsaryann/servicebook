@@ -126,10 +126,10 @@ fun ServiceBookApp(
     // State for temporary add-record wizard
     var tempCategory by rememberSaveable { mutableStateOf("Масло") }
     var tempTitle by rememberSaveable { mutableStateOf("Замена масла") }
-    var tempDate by rememberSaveable { mutableStateOf("18 ноября 2026") }
-    var tempMileage by rememberSaveable { mutableIntStateOf(112400) }
-    var tempPrice by rememberSaveable { mutableIntStateOf(4650) }
-    var tempNote by rememberSaveable { mutableStateOf("Масло Mobil 5W-40, 3,5 л") }
+    var tempDate by rememberSaveable { mutableStateOf("") }
+    var tempMileage by rememberSaveable { mutableIntStateOf(0) }
+    var tempPrice by rememberSaveable { mutableIntStateOf(0) }
+    var tempNote by rememberSaveable { mutableStateOf("") }
     var historyDeletedToast by remember { mutableStateOf<String?>(null) }
     val initialState = remember {
         resolveInitialAuthState(
@@ -495,8 +495,8 @@ fun ServiceBookApp(
                             deletedToastMessage = historyDeletedToast
                         )
                         BottomTab.DOCUMENTS -> DocumentsScreen(
-                            onOpenDocument = { docId ->
-                                navController.navigate(Screen.DocumentViewer.createRoute(docId))
+                            onOpenDocument = { docId, filterName ->
+                                navController.navigate(Screen.DocumentViewer.createRoute(docId, filterName))
                             }
                         )
                         BottomTab.NOTES -> NotesScreen()
@@ -511,10 +511,10 @@ fun ServiceBookApp(
                             onAccountDeleted = {
                                 tempCategory = "Масло"
                                 tempTitle = "Замена масла"
-                                tempDate = "18 ноября 2026"
-                                tempMileage = 112400
-                                tempPrice = 4650
-                                tempNote = "Масло Mobil 5W-40, 3,5 л"
+                                tempDate = ""
+                                tempMileage = 0
+                                tempPrice = 0
+                                tempNote = ""
                                 historyDeletedToast = null
                                 pendingAuthRequest = null
                                 pendingAuthPhone = ""
@@ -647,7 +647,16 @@ fun ServiceBookApp(
                 onConfigureReminder = { reminderId ->
                     navController.navigate(Screen.EditReminder.createRoute(reminderId))
                 },
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onRecordService = { category, title ->
+                    tempCategory = category
+                    tempTitle = title
+                    tempDate = ""
+                    tempMileage = ServiceBookRepository.car.value.mileage
+                    tempPrice = 0
+                    tempNote = ""
+                    navController.navigate(Screen.AddRecordStep2.createRoute(category, title))
+                }
             )
         }
 
@@ -666,12 +675,23 @@ fun ServiceBookApp(
         // 7. Document Viewer (Page 32)
         composable(
             route = Screen.DocumentViewer.route,
-            arguments = listOf(navArgument("docId") { type = NavType.StringType })
+            arguments = listOf(
+                navArgument("docId") { type = NavType.StringType },
+                navArgument("filter") {
+                    type = NavType.StringType
+                    defaultValue = "SINGLE"
+                }
+            )
         ) { backStackEntry ->
             val docId = backStackEntry.arguments?.getString("docId") ?: ""
+            val filterMode = backStackEntry.arguments?.getString("filter") ?: "SINGLE"
             DocumentViewerScreen(
                 docId = docId,
-                onBack = { navController.popBackStack() }
+                filterMode = filterMode,
+                onBack = { navController.popBackStack() },
+                onOpenRecord = { recordId ->
+                    navController.navigate(Screen.RecordDetails.createRoute(recordId))
+                }
             )
         }
     }

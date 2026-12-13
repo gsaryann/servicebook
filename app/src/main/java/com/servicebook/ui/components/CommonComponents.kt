@@ -1,21 +1,29 @@
 package com.servicebook.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
@@ -40,9 +48,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -256,6 +273,130 @@ fun CustomInputField(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 4.dp, start = 4.dp)
             )
+        }
+    }
+}
+
+fun Modifier.verticalScrollbar(
+    scrollState: ScrollState,
+    width: Dp = 3.dp,
+    thumbColor: Color = NavyPrimary
+): Modifier = composed {
+    val targetAlpha = if (scrollState.isScrollInProgress) 0.52f else 0.24f
+    val alpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(durationMillis = if (scrollState.isScrollInProgress) 120 else 350),
+        label = "scrollbarAlpha"
+    )
+    drawWithContent {
+        drawContent()
+        val maxScroll = scrollState.maxValue
+        if (maxScroll > 0) {
+            val barWidthPx = width.toPx()
+            val verticalInsetPx = 10.dp.toPx()
+            val endInsetPx = 5.dp.toPx()
+            val trackHeight = (size.height - verticalInsetPx * 2).coerceAtLeast(1f)
+            val totalContentHeight = trackHeight + maxScroll
+            val maxThumbHeight = (trackHeight * 0.55f).coerceAtLeast(24.dp.toPx().coerceAtMost(trackHeight))
+            val minThumbHeight = 24.dp.toPx().coerceAtMost(maxThumbHeight)
+            val thumbHeight = ((trackHeight / totalContentHeight) * trackHeight)
+                .coerceIn(minThumbHeight, maxThumbHeight)
+            val scrollFraction = (scrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+            val thumbTop = verticalInsetPx + scrollFraction * (trackHeight - thumbHeight)
+            val x = size.width - barWidthPx - endInsetPx
+            val radius = CornerRadius(barWidthPx / 2f, barWidthPx / 2f)
+
+            drawRoundRect(
+                color = thumbColor.copy(alpha = alpha),
+                topLeft = Offset(x, thumbTop),
+                size = Size(barWidthPx, thumbHeight),
+                cornerRadius = radius
+            )
+        }
+    }
+}
+
+@Composable
+fun MultilineInputField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    maxLength: Int = 500,
+    boxHeight: Dp = 116.dp,
+    showCounter: Boolean = true
+) {
+    val scrollState = rememberScrollState()
+    val focusRequester = remember { FocusRequester() }
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (label.isNotEmpty() || showCounter) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (label.isNotEmpty()) {
+                    Text(
+                        text = label,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextPrimary
+                    )
+                }
+                if (showCounter) {
+                    Text(
+                        text = "${value.length} / $maxLength",
+                        fontSize = 12.sp,
+                        color = TextTertiary
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(boxHeight)
+                .clip(RoundedCornerShape(14.dp))
+                .background(InputBackground)
+                .verticalScrollbar(scrollState)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null
+                ) { focusRequester.requestFocus() }
+                .padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+        ) {
+            if (value.isEmpty() && placeholder.isNotEmpty()) {
+                Text(
+                    text = placeholder,
+                    fontSize = 14.sp,
+                    color = TextTertiary,
+                    lineHeight = 20.sp
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = { onValueChange(it.take(maxLength)) },
+                    cursorBrush = SolidColor(NavyPrimary),
+                    textStyle = TextStyle(
+                        color = TextPrimary,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = (boxHeight - 24.dp).coerceAtLeast(40.dp))
+                        .focusRequester(focusRequester)
+                )
+            }
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
 import com.servicebook.model.ServiceRecord
 import com.servicebook.ui.components.CustomInputField
+import com.servicebook.ui.components.MultilineInputField
 import com.servicebook.ui.components.PrimaryButton
 import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.components.TopBarHeader
@@ -78,6 +80,8 @@ import com.servicebook.util.ImageUtils
 import com.servicebook.util.UniversalImageView
 import com.servicebook.util.ValidationUtils
 import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 data class WorkTemplate(
     val title: String,
@@ -138,6 +142,7 @@ fun AddRecordStep1Screen(
             .background(BackgroundLight)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(bottom = 20.dp)
     ) {
         TopBarHeader(
@@ -305,6 +310,37 @@ fun AddRecordStep1Screen(
     }
 }
 
+internal data class CategoryPlaceholders(
+    val titlePlaceholder: String,
+    val pricePlaceholder: String,
+    val notePlaceholder: String
+)
+
+internal fun placeholdersForCategory(category: String): CategoryPlaceholders {
+    return when (category.trim().lowercase()) {
+        "масло" -> CategoryPlaceholders(
+            titlePlaceholder = "Например: Замена масла двигателя",
+            pricePlaceholder = "Например: 4500",
+            notePlaceholder = "Например: синтетика 5W-40, 3,5 л + фильтр"
+        )
+        "тормоза" -> CategoryPlaceholders(
+            titlePlaceholder = "Например: Замена передних колодок",
+            pricePlaceholder = "Например: 6200",
+            notePlaceholder = "Например: передние колодки TRW, смазка направляющих"
+        )
+        "шины" -> CategoryPlaceholders(
+            titlePlaceholder = "Например: Сезонный шиномонтаж",
+            pricePlaceholder = "Например: 2800",
+            notePlaceholder = "Например: R16, балансировка 4 колёс, давление 2.2 атм"
+        )
+        else -> CategoryPlaceholders(
+            titlePlaceholder = "Например: Замена свечей зажигания",
+            pricePlaceholder = "Например: 3500",
+            notePlaceholder = "Например: артикулы деталей, сервис или гарантия"
+        )
+    }
+}
+
 @Composable
 fun AddRecordStep2Screen(
     category: String,
@@ -314,11 +350,15 @@ fun AddRecordStep2Screen(
     onCancel: () -> Unit
 ) {
     val car by ServiceBookRepository.car.collectAsState()
-    var date by remember { mutableStateOf("18.11.2026") }
-    var mileageText by remember { mutableStateOf(car.mileage.toString()) }
-    var priceText by remember { mutableStateOf(if (title == "Замена масла") "4650" else "") }
+    val todayFormatted = remember {
+        LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+    }
+    val placeholders = remember(category) { placeholdersForCategory(category) }
+    var date by remember { mutableStateOf(todayFormatted) }
+    var mileageText by remember { mutableStateOf(if (car.mileage > 0) car.mileage.toString() else "") }
+    var priceText by remember { mutableStateOf("") }
     var touchedPrice by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf(if (title == "Замена масла") "масло Mobil 5W-40, 3,5 л" else "") }
+    var note by remember { mutableStateOf("") }
 
     val isDateValid = ValidationUtils.isValidDate(date)
     val mileageInt = mileageText.toIntOrNull() ?: 0
@@ -334,6 +374,7 @@ fun AddRecordStep2Screen(
             .background(BackgroundLight)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(bottom = 20.dp)
             .verticalScroll(rememberScrollState())
     ) {
@@ -379,7 +420,7 @@ fun AddRecordStep2Screen(
             CustomInputField(
                 label = "Пробег на момент ТО *",
                 value = mileageText,
-                placeholder = "Например: 112400",
+                placeholder = "Например: ${if (car.mileage > 0) car.mileage else 50000}",
                 onlyDigits = true,
                 maxLength = 7,
                 suffixText = "км",
@@ -393,7 +434,7 @@ fun AddRecordStep2Screen(
             CustomInputField(
                 label = "Стоимость работы и запчастей *",
                 value = priceText,
-                placeholder = "Например: 4650",
+                placeholder = placeholders.pricePlaceholder,
                 onlyDigits = true,
                 maxLength = 8,
                 suffixText = "₽",
@@ -407,11 +448,12 @@ fun AddRecordStep2Screen(
             )
             Spacer(modifier = Modifier.height(14.dp))
 
-            CustomInputField(
+            MultilineInputField(
                 label = "Заметка (необязательно)",
                 value = note,
-                maxLength = 80,
-                placeholder = "Например: масло Mobil 5W-40, 3,5 л",
+                maxLength = 300,
+                boxHeight = 96.dp,
+                placeholder = placeholders.notePlaceholder,
                 onValueChange = { note = it }
             )
 
@@ -493,6 +535,7 @@ fun AddRecordStep3Screen(
             .background(BackgroundLight)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(bottom = 20.dp)
             .verticalScroll(rememberScrollState())
     ) {

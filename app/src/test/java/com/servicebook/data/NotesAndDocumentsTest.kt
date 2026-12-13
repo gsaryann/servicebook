@@ -87,6 +87,37 @@ class NotesAndDocumentsTest {
     }
 
     @Test
+    fun notesEnforceMaxFiveImagesPerNote() {
+        val sevenPhotos = (1..7).map { "/tmp/photo_$it.jpg" }
+        val note = ServiceBookRepository.addNote("Много фото", "Проверка лимита", sevenPhotos)
+        assertEquals(ServiceBookRepository.MAX_NOTE_IMAGES, note.imagePaths.size)
+        assertEquals(5, ServiceBookRepository.notes.value.first().imagePaths.size)
+
+        val eightPhotos = (1..8).map { "/tmp/updated_$it.jpg" }
+        ServiceBookRepository.updateNote(note.id, "Обновлено", "Лимит", eightPhotos)
+        assertEquals(5, ServiceBookRepository.notes.value.first().imagePaths.size)
+    }
+
+    @Test
+    fun relativeDateFormatterAndLegacyDocumentDateMigration() {
+        val today = java.time.LocalDate.of(2026, 12, 13)
+        assertEquals("Сегодня", com.servicebook.util.ValidationUtils.formatRelativeDate("13.12.2026", today))
+        assertEquals("Вчера", com.servicebook.util.ValidationUtils.formatRelativeDate("12.12.2026", today))
+        assertEquals("2 дня назад", com.servicebook.util.ValidationUtils.formatRelativeDate("11.12.2026", today))
+        assertEquals("4 дня назад", com.servicebook.util.ValidationUtils.formatRelativeDate("09.12.2026", today))
+        assertEquals("5 дней назад", com.servicebook.util.ValidationUtils.formatRelativeDate("08.12.2026", today))
+        assertEquals("06.12.2026", com.servicebook.util.ValidationUtils.formatRelativeDate("06.12.2026", today))
+
+        // Legacy "Сегодня" document recovers real calendar date from doc-<timestamp>
+        val dec09Millis = java.time.LocalDate.of(2026, 12, 9)
+            .atStartOfDay(java.time.ZoneId.systemDefault())
+            .toInstant().toEpochMilli() + 3600_000L
+        val migrated = ServiceBookRepository.resolveLegacyDocumentDate("doc-$dec09Millis", "Сегодня", null)
+        assertEquals("09.12.2026", migrated)
+        assertEquals("4 дня назад", com.servicebook.util.ValidationUtils.formatRelativeDate(migrated, today))
+    }
+
+    @Test
     fun seasonalMappingAndChecklistsCoverAllFourSeasons() {
         assertEquals(AppSeason.WINTER, currentSeasonForMonth(12))
         assertEquals(AppSeason.WINTER, currentSeasonForMonth(1))
@@ -97,5 +128,39 @@ class NotesAndDocumentsTest {
         for (s in AppSeason.values()) {
             assertTrue("Checklist for $s should have at least 4 items", seasonalChecklistFor(s).size >= 4)
         }
+    }
+
+    @Test
+    fun seasonalChecklistPersistsAcrossReloadAndDocumentLinksToHistoryRecord() {
+        ServiceBookRepository.toggleChecklistItem("winter_battery")
+        ServiceBookRepository.toggleChecklistItem("winter_washer")
+        assertTrue("winter_battery" in ServiceBookRepository.checkedChecklistIds.value)
+        assertTrue("winter_washer" in ServiceBookRepository.checkedChecklistIds.value)
+
+        // Add record with receipt -> document should resolve back to that record
+        ServiceBookRepository.addRecord(
+            com.servicebook.model.ServiceRecord(
+                id = "rec-link-1",
+                title = "Замена масла",
+                category = "Масло",
+                date = "13.12.2026",
+                mileage = 15200,
+                price = 5200,
+                note = "5W-40",
+                receiptFileName = "receipt.jpg",
+                receiptFilePath = "/tmp/receipt.jpg"
+            )
+        )
+        val doc = ServiceBookRepository.documents.value.first()
+        val linked = ServiceBookRepository.findRecordForDocument(doc.id)
+        assertEquals("rec-link-1", linked?.id)
+
+        // Simulate app restart
+        ServiceBookRepository.initForTesting(fakePrefs)
+        ServiceBookRepository.completeLogin("+7 (999) 333-44-55")
+        assertTrue("winter_battery" in ServiceBookRepository.checkedChecklistIds.value)
+        assertTrue("winter_washer" in ServiceBookRepository.checkedChecklistIds.value)
+        ServiceBookRepository.toggleChecklistItem("winter_battery")
+        assertFalse("winter_battery" in ServiceBookRepository.checkedChecklistIds.value)
     }
 }

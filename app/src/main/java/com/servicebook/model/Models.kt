@@ -39,7 +39,10 @@ data class MaintenanceReminder(
     val intervalKm: Int = 10000,
     val intervalMonths: Int = 12,
     val pushEnabled: Boolean = true,
-    val carId: String = "car-1"
+    val carId: String = "car-1",
+    val previousTargetMileage: Int? = null,
+    val previousTargetDate: String? = null,
+    val lastCompletedDate: String? = null
 ) : Serializable
 
 enum class DocumentFilter(val label: String) {

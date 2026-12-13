@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,13 +26,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,8 +52,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,7 +93,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentsScreen(
-    onOpenDocument: (String) -> Unit
+    onOpenDocument: (docId: String, filterName: String) -> Unit
 ) {
     val context = LocalContext.current
     val car by ServiceBookRepository.car.collectAsState()
@@ -227,7 +235,7 @@ fun DocumentsScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenDocument(doc.id) },
+                        .clickable { onOpenDocument(doc.id, selectedFilter.name) },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
                 ) {
@@ -253,7 +261,7 @@ fun DocumentsScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "${doc.date} · ${doc.fileFormat} · ${doc.fileSize}",
+                                text = "${com.servicebook.util.ValidationUtils.formatRelativeDate(doc.date)} · ${doc.fileFormat} · ${doc.fileSize}",
                                 fontSize = 13.sp,
                                 color = TextSecondary
                             )
@@ -336,6 +344,7 @@ fun DocumentsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
@@ -380,7 +389,7 @@ fun DocumentsScreen(
                     label = "За что документ? (будет: «$prefixLabel · ...»)",
                     value = docTitleInput,
                     maxLength = 60,
-                    placeholder = "Например: Замена масла",
+                    placeholder = if (docIsReceipt) "Например: Замена масла" else "Например: ТО-60 000 или Диагностика",
                     onValueChange = { docTitleInput = it }
                 )
 
@@ -456,6 +465,8 @@ fun DocumentsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
                 Text(
@@ -470,7 +481,9 @@ fun DocumentsScreen(
                     label = "Название документа *",
                     value = editTitleInput,
                     maxLength = 60,
-                    placeholder = "Чек · Замена масла",
+                    placeholder = if (editIsReceipt) "Чек · Замена масла" else "Заказ-наряд · ТО",
+                    isError = editTitleInput.trim().isEmpty(),
+                    errorMessage = "Укажите название документа",
                     onValueChange = { editTitleInput = it }
                 )
 
@@ -578,10 +591,28 @@ fun DocumentsScreen(
 @Composable
 fun DocumentViewerScreen(
     docId: String,
-    onBack: () -> Unit
+    filterMode: String = "SINGLE",
+    onBack: () -> Unit,
+    onOpenRecord: (String) -> Unit = {}
 ) {
     val documents by ServiceBookRepository.documents.collectAsState()
-    val doc = documents.firstOrNull { it.id == docId }
+    val records by ServiceBookRepository.records.collectAsState()
+
+    val viewerDocs = remember(documents, docId, filterMode) {
+        when (filterMode) {
+            DocumentFilter.ALL.name -> documents
+            DocumentFilter.RECEIPTS.name -> documents.filter { it.isReceipt }
+            DocumentFilter.ORDERS.name -> documents.filter { !it.isReceipt }
+            else -> listOfNotNull(documents.firstOrNull { it.id == docId })
+        }.let { list ->
+            if (list.any { it.id == docId }) list
+            else listOfNotNull(documents.firstOrNull { it.id == docId })
+        }
+    }
+    val allowSwipe = filterMode != "SINGLE" && viewerDocs.size > 1
+    val initialIndex = remember(docId, viewerDocs) {
+        viewerDocs.indexOfFirst { it.id == docId }.coerceAtLeast(0)
+    }
 
     Column(
         modifier = Modifier
@@ -597,7 +628,7 @@ fun DocumentViewerScreen(
             onBackClick = onBack
         )
 
-        if (doc == null) {
+        if (viewerDocs.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -612,55 +643,189 @@ fun DocumentViewerScreen(
                 )
             }
         } else {
+            val pagerState = rememberPagerState(initialPage = initialIndex) { viewerDocs.size }
+            val coroutineScope = rememberCoroutineScope()
+            val activeDoc = viewerDocs[pagerState.currentPage.coerceIn(0, viewerDocs.lastIndex)]
+            val linkedRecord = remember(activeDoc.id, records) {
+                ServiceBookRepository.findRecordForDocument(activeDoc.id)
+            }
+
             Column(
                 modifier = Modifier
-                    .padding(horizontal = 20.dp)
                     .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = doc.title,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${doc.date.ifBlank { "Сегодня" }} · ${doc.fileSize.ifBlank { "2,1 МБ" }}",
-                    fontSize = 13.sp,
-                    color = TextSecondary
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = activeDoc.title,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val relDate = com.servicebook.util.ValidationUtils.formatRelativeDate(activeDoc.date)
+                    val counterSuffix = if (allowSwipe) " · Файл ${pagerState.currentPage + 1} из ${viewerDocs.size}" else ""
+                    Text(
+                        text = "${relDate.ifBlank { "Сегодня" }} · ${activeDoc.fileSize.ifBlank { "2,1 МБ" }}$counterSuffix",
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // REAL PHOTO, PDF, OR PRESET DISPLAY
-                val isPdf = doc.fileFormat.equals("PDF", ignoreCase = true) ||
-                    doc.filePath?.endsWith(".pdf", ignoreCase = true) == true
-                if (isPdf) {
-                    PdfInlinePreview(filePath = doc.filePath)
-                } else {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(8.dp, RoundedCornerShape(16.dp)),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
-                    ) {
-                        UniversalImageView(
-                            filePath = doc.filePath,
-                            drawableName = doc.drawableResName,
-                            contentDescription = "Фото документа",
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = allowSwipe,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { page ->
+                        val pageDoc = viewerDocs[page]
+                        val isPdf = pageDoc.fileFormat.equals("PDF", ignoreCase = true) ||
+                            pageDoc.filePath?.endsWith(".pdf", ignoreCase = true) == true
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(380.dp)
-                                .clip(RoundedCornerShape(16.dp)),
-                            contentScale = ContentScale.Fit
-                        )
+                                .padding(horizontal = 20.dp)
+                        ) {
+                            if (isPdf) {
+                                PdfInlinePreview(filePath = pageDoc.filePath)
+                            } else {
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .shadow(8.dp, RoundedCornerShape(16.dp)),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+                                ) {
+                                    UniversalImageView(
+                                        filePath = pageDoc.filePath,
+                                        drawableName = pageDoc.drawableResName,
+                                        contentDescription = "Фото документа",
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(380.dp)
+                                            .clip(RoundedCornerShape(16.dp)),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (allowSwipe) {
+                        if (pagerState.currentPage > 0) {
+                            IconButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .padding(start = 6.dp)
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(NavyPrimary.copy(alpha = 0.78f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = "Предыдущий файл",
+                                    tint = SurfaceWhite
+                                )
+                            }
+                        }
+                        if (pagerState.currentPage < viewerDocs.lastIndex) {
+                            IconButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 6.dp)
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(NavyPrimary.copy(alpha = 0.78f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Следующий файл",
+                                    tint = SurfaceWhite
+                                )
+                            }
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                if (linkedRecord != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .clickable { onOpenRecord(linkedRecord.id) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFE9F0F8)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.History,
+                                    contentDescription = null,
+                                    tint = NavyPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Связанная запись в истории",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OrangeAccent
+                                )
+                                Text(
+                                    text = linkedRecord.title,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "${linkedRecord.date} · ${formatMileage(linkedRecord.mileage)} км · ${formatPrice(linkedRecord.price)} ₽",
+                                    fontSize = 12.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Открыть запись",
+                                tint = TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
                     text = "Документ сохранён в электронную сервисную книжку",

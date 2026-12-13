@@ -208,4 +208,69 @@ object ValidationUtils {
             else -> datePart
         }
     }
+
+    /**
+     * Formats a stored calendar date (dd.MM.yyyy) as a friendly relative label
+     * for recent items ("Сегодня", "Вчера", "2 дня назад" .. "6 дней назад"),
+     * falling back to the exact calendar date dd.MM.yyyy for 7+ days ago.
+     */
+    fun formatRelativeDate(
+        dateStr: String,
+        today: java.time.LocalDate = java.time.LocalDate.now()
+    ): String {
+        val trimmed = dateStr.trim()
+        if (!isValidDate(trimmed)) return trimmed
+        return try {
+            val fmt = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")
+            val parsed = java.time.LocalDate.parse(trimmed, fmt)
+            val days = java.time.temporal.ChronoUnit.DAYS.between(parsed, today)
+            when {
+                days == 0L -> "Сегодня"
+                days == 1L -> "Вчера"
+                days in 2L..4L -> "$days дня назад"
+                days in 5L..6L -> "$days дней назад"
+                else -> trimmed
+            }
+        } catch (_: Exception) {
+            trimmed
+        }
+    }
+
+    /**
+     * Returns signed days from [today] to [dateStr] (dd.MM.yyyy):
+     * > 0 means in the future, 0 means today, < 0 means overdue. Null if unparseable.
+     */
+    fun daysUntilDate(
+        dateStr: String,
+        today: java.time.LocalDate = java.time.LocalDate.now()
+    ): Long? {
+        val trimmed = dateStr.trim()
+        if (!isValidDate(trimmed)) return null
+        return try {
+            val fmt = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")
+            val parsed = java.time.LocalDate.parse(trimmed, fmt)
+            java.time.temporal.ChronoUnit.DAYS.between(today, parsed)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Formats a future/current reminder target date into a concise human-readable hint.
+     */
+    fun formatReminderDateHint(
+        dateStr: String,
+        today: java.time.LocalDate = java.time.LocalDate.now()
+    ): String {
+        val trimmed = dateStr.trim()
+        val days = daysUntilDate(trimmed, today) ?: return if (trimmed.isNotBlank()) "до $trimmed" else ""
+        return when {
+            days < 0L -> "просрочено на ${-days} дн."
+            days == 0L -> "сегодня"
+            days == 1L -> "завтра"
+            days in 2L..4L -> "через $days дня"
+            days in 5L..14L -> "через $days дней"
+            else -> "до $trimmed"
+        }
+    }
 }

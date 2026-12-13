@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -102,6 +103,7 @@ fun AddCarScreen(
             .fillMaxSize()
             .background(BackgroundLight)
             .navigationBarsPadding()
+            .imePadding()
             .padding(bottom = 20.dp)
             .verticalScroll(rememberScrollState())
     ) {
@@ -206,20 +208,46 @@ fun AddCarScreen(
 
             Spacer(modifier = Modifier.height(36.dp))
 
+            var showToSetupSheet by remember { mutableStateOf(false) }
+            var savedCarMileage by remember { mutableStateOf(0) }
+
             PrimaryButton(
                 text = "Сохранить автомобиль",
                 enabled = isBrandValid && isModelValid && isYearValid && isMileageValid && !isSaving,
                 onClick = {
                     if (isSaving) return@PrimaryButton
                     isSaving = true
+                    val wasFirstCar = ServiceBookRepository.car.value.brand.isBlank()
                     if (isNewCar) {
                         ServiceBookRepository.addNewCar(brand, model, cleanYear, engine, cleanMileage)
+                        savedCarMileage = cleanMileage
+                        showToSetupSheet = true
                     } else {
                         ServiceBookRepository.updateCar(brand, model, cleanYear, engine, cleanMileage)
+                        if (wasFirstCar && ServiceBookRepository.reminders.value.isEmpty()) {
+                            savedCarMileage = cleanMileage
+                            showToSetupSheet = true
+                        } else {
+                            onCarSaved()
+                        }
                     }
-                    onCarSaved()
                 }
             )
+
+            if (showToSetupSheet) {
+                LastServiceSetupSheet(
+                    currentMileage = savedCarMileage,
+                    skipButtonText = "Пропустить",
+                    onDismiss = {
+                        showToSetupSheet = false
+                        onCarSaved()
+                    },
+                    onSaved = {
+                        showToSetupSheet = false
+                        onCarSaved()
+                    }
+                )
+            }
         }
     }
 }
@@ -241,6 +269,7 @@ fun DashboardScreen(
     var showMileageSheet by remember { mutableStateOf(false) }
     var showCarSwitcherSheet by remember { mutableStateOf(false) }
     var showSeasonChecklistSheet by remember { mutableStateOf(false) }
+    var showToSetupSheet by remember { mutableStateOf(false) }
     var showDriverGuideSheet by remember { mutableStateOf(false) }
     val currentSeason = remember { currentSeasonForMonth() }
     var inputMileage by remember(car.mileage) { mutableStateOf(if (car.mileage > 0) car.mileage.toString() else "") }
@@ -249,7 +278,10 @@ fun DashboardScreen(
     val carSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
-    val nearestReminder = reminders.minByOrNull { it.remainingKm }
+    val nearestReminder = reminders.sortedWith(
+        compareByDescending<com.servicebook.model.MaintenanceReminder> { it.isOverdue || it.remainingKm <= 0 }
+            .thenBy { it.remainingKm }
+    ).firstOrNull()
     val lastRecord = records.firstOrNull()
 
     Column(
@@ -280,7 +312,8 @@ fun DashboardScreen(
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
@@ -292,8 +325,10 @@ fun DashboardScreen(
                 }
                 Text(
                     text = if (car.brand.isNotBlank()) {
-                        val base = "${car.year} · ${if (car.engine.isNotBlank()) car.engine else "1.6 л"}"
-                        if (cars.size > 1) "$base · ${cars.size} авто" else base
+                        listOfNotNull(
+                            car.year.takeIf { it > 0 }?.toString(),
+                            car.engine.trim().takeIf { it.isNotEmpty() }
+                        ).joinToString(" · ")
                     } else {
                         "Нажмите, чтобы добавить авто"
                     },
@@ -439,12 +474,14 @@ fun DashboardScreen(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = when {
-                                        nearestReminder.remainingKm > 0 ->
-                                            "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
+                                        nearestReminder.remainingKm < 0 ->
+                                            "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
+                                        nearestReminder.overdueDays > 0 ->
+                                            "${nearestReminder.title} · просрочено на ${nearestReminder.overdueDays} дн."
                                         nearestReminder.remainingKm == 0 ->
                                             "${nearestReminder.title} · пора на обслуживание"
                                         else ->
-                                            "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
+                                            "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
                                     },
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
@@ -476,6 +513,78 @@ fun DashboardScreen(
                                 contentDescription = null,
                                 tint = bannerAccent,
                                 modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Honest empty state when user hasn't configured any TO reminders yet
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showToSetupSheet = true },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE9F0F8)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Build,
+                                    contentDescription = null,
+                                    tint = NavyCard,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "НАПОМИНАНИЯ О ТО",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextSecondary,
+                                    letterSpacing = 1.sp
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Ещё не настроены",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Укажите, когда в последний раз меняли масло или расходники — приложение честно рассчитает следующее ТО.",
+                                    fontSize = 13.sp,
+                                    color = TextSecondary,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Настроить по шаблонам →",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = OrangeAccent
+                            )
+                            Text(
+                                text = "Все напоминания",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = TextSecondary,
+                                modifier = Modifier.clickable { onAllRemindersClick() }
                             )
                         }
                     }
@@ -602,6 +711,8 @@ fun DashboardScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
                 Text(
@@ -723,6 +834,8 @@ fun DashboardScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
                 Text(
@@ -818,6 +931,15 @@ fun DashboardScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showToSetupSheet) {
+        LastServiceSetupSheet(
+            currentMileage = car.mileage,
+            skipButtonText = "Позже",
+            onDismiss = { showToSetupSheet = false },
+            onSaved = { showToSetupSheet = false }
+        )
     }
 }
 

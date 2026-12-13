@@ -1,6 +1,7 @@
 package com.servicebook.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,12 +23,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
@@ -45,16 +51,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,8 +70,11 @@ import androidx.compose.ui.window.DialogProperties
 import com.servicebook.data.ServiceBookRepository
 import com.servicebook.model.NoteItem
 import com.servicebook.ui.components.CustomInputField
+import com.servicebook.ui.components.MultilineInputField
 import com.servicebook.ui.components.PrimaryButton
 import com.servicebook.ui.components.SecondaryButton
+import com.servicebook.ui.components.verticalScrollbar
+import kotlinx.coroutines.launch
 import com.servicebook.ui.theme.BackgroundLight
 import com.servicebook.ui.theme.InputBackground
 import com.servicebook.ui.theme.NavyPrimary
@@ -91,9 +99,13 @@ fun NotesScreen() {
     var draftTitle by rememberSaveable { mutableStateOf("") }
     var draftBody by rememberSaveable { mutableStateOf("") }
     var draftImages by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var touchedTitle by rememberSaveable { mutableStateOf(false) }
+
+    val maxPhotos = ServiceBookRepository.MAX_NOTE_IMAGES
+    val canAddMorePhotos = draftImages.size < maxPhotos
 
     var viewingNoteId by remember { mutableStateOf<String?>(null) }
-    var fullScreenPhotoPath by remember { mutableStateOf<String?>(null) }
+    var fullScreenGallery by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
     var notePendingDelete by remember { mutableStateOf<NoteItem?>(null) }
 
     val editorSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -102,19 +114,22 @@ fun NotesScreen() {
     val takePhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
-        if (bitmap != null) {
+        if (bitmap != null && draftImages.size < maxPhotos) {
             val (path, _) = ImageUtils.saveBitmapToFile(context, bitmap, "note_cam")
-            draftImages = draftImages + path
+            draftImages = (draftImages + path).take(maxPhotos)
         }
     }
 
     val pickImageLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            val res = ImageUtils.saveUriToFile(context, uri, "note_gal")
-            if (res != null) {
-                draftImages = draftImages + res.first
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = maxPhotos)
+    ) { uris ->
+        if (uris.isNotEmpty() && draftImages.size < maxPhotos) {
+            val remaining = maxPhotos - draftImages.size
+            val addedPaths = uris.take(remaining).mapNotNull { uri ->
+                ImageUtils.saveUriToFile(context, uri, "note_gal")?.first
+            }
+            if (addedPaths.isNotEmpty()) {
+                draftImages = (draftImages + addedPaths).take(maxPhotos)
             }
         }
     }
@@ -124,6 +139,7 @@ fun NotesScreen() {
         draftTitle = ""
         draftBody = ""
         draftImages = emptyList()
+        touchedTitle = false
         showEditorSheet = true
     }
 
@@ -132,7 +148,8 @@ fun NotesScreen() {
         editingNoteId = note.id
         draftTitle = note.title
         draftBody = note.body
-        draftImages = note.imagePaths
+        draftImages = note.imagePaths.take(maxPhotos)
+        touchedTitle = false
         showEditorSheet = true
     }
 
@@ -271,7 +288,7 @@ fun NotesScreen() {
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = note.date,
+                                text = com.servicebook.util.ValidationUtils.formatRelativeDate(note.date),
                                 fontSize = 12.sp,
                                 color = TextTertiary
                             )
@@ -313,23 +330,40 @@ fun NotesScreen() {
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = viewingNote.date,
+                    text = com.servicebook.util.ValidationUtils.formatRelativeDate(viewingNote.date),
                     fontSize = 12.sp,
                     color = TextTertiary
                 )
                 if (viewingNote.body.isNotBlank()) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = viewingNote.body,
-                        fontSize = 14.sp,
-                        color = TextPrimary,
-                        lineHeight = 20.sp
-                    )
+                    val bodyScrollState = rememberScrollState()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(BackgroundLight)
+                            .verticalScrollbar(bodyScrollState)
+                            .padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(bodyScrollState)
+                        ) {
+                            Text(
+                                text = viewingNote.body,
+                                fontSize = 14.sp,
+                                color = TextPrimary,
+                                lineHeight = 20.sp
+                            )
+                        }
+                    }
                 }
                 if (viewingNote.imagePaths.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(14.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(viewingNote.imagePaths) { path ->
+                        itemsIndexed(viewingNote.imagePaths) { index, path ->
                             UniversalImageView(
                                 filePath = path,
                                 contentDescription = "Фото заметки",
@@ -338,7 +372,7 @@ fun NotesScreen() {
                                     .size(92.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(BackgroundLight)
-                                    .clickable { fullScreenPhotoPath = path }
+                                    .clickable { fullScreenGallery = viewingNote.imagePaths to index }
                             )
                         }
                     }
@@ -382,6 +416,7 @@ fun NotesScreen() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
@@ -398,77 +433,102 @@ fun NotesScreen() {
                     value = draftTitle,
                     maxLength = 80,
                     placeholder = "Например: Артикулы фильтров",
-                    onValueChange = { draftTitle = it }
+                    isError = touchedTitle && draftTitle.trim().isEmpty(),
+                    errorMessage = "Укажите заголовок заметки",
+                    onValueChange = {
+                        draftTitle = it
+                        touchedTitle = true
+                    }
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Text(
-                    text = "Текст заметки",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = TextPrimary,
-                    modifier = Modifier.padding(bottom = 6.dp)
+                MultilineInputField(
+                    label = "Текст заметки",
+                    value = draftBody,
+                    onValueChange = { draftBody = it },
+                    placeholder = "Описание, наблюдения, номера запчастей...",
+                    maxLength = 1000,
+                    boxHeight = 132.dp
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(110.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(InputBackground)
-                        .padding(14.dp)
-                ) {
-                    if (draftBody.isEmpty()) {
-                        Text(
-                            text = "Описание, наблюдения, номера запчастей...",
-                            fontSize = 14.sp,
-                            color = TextTertiary
-                        )
-                    }
-                    BasicTextField(
-                        value = draftBody,
-                        onValueChange = { draftBody = it.take(1000) },
-                        cursorBrush = SolidColor(NavyPrimary),
-                        textStyle = TextStyle(
-                            color = TextPrimary,
-                            fontSize = 15.sp,
-                            lineHeight = 20.sp
-                        ),
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
 
                 Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Фото (${draftImages.size} / $maxPhotos)",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    if (!canAddMorePhotos) {
+                        Text(
+                            text = "Максимум $maxPhotos фото",
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFE9F0F8))
-                            .clickable { takePhotoLauncher.launch(null) }
+                            .background(if (canAddMorePhotos) Color(0xFFE9F0F8) else Color(0xFFF0F2F5))
+                            .clickable(enabled = canAddMorePhotos) { takePhotoLauncher.launch(null) }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.PhotoCamera, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(18.dp))
+                            Icon(
+                                Icons.Default.PhotoCamera,
+                                contentDescription = null,
+                                tint = if (canAddMorePhotos) NavyPrimary else TextTertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Камера", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
+                            Text(
+                                "Камера",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (canAddMorePhotos) NavyPrimary else TextTertiary
+                            )
                         }
                     }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFFE9F0F8))
-                            .clickable { pickImageLauncher.launch("image/*") }
+                            .background(if (canAddMorePhotos) Color(0xFFE9F0F8) else Color(0xFFF0F2F5))
+                            .clickable(enabled = canAddMorePhotos) {
+                                pickImageLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(18.dp))
+                            Icon(
+                                Icons.Default.AddPhotoAlternate,
+                                contentDescription = null,
+                                tint = if (canAddMorePhotos) NavyPrimary else TextTertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Галерея", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
+                            Text(
+                                "Галерея",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (canAddMorePhotos) NavyPrimary else TextTertiary
+                            )
                         }
                     }
                 }
@@ -476,7 +536,7 @@ fun NotesScreen() {
                 if (draftImages.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(draftImages) { path ->
+                        itemsIndexed(draftImages) { index, path ->
                             Box(modifier = Modifier.size(72.dp)) {
                                 UniversalImageView(
                                     filePath = path,
@@ -486,7 +546,7 @@ fun NotesScreen() {
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(BackgroundLight)
-                                        .clickable { fullScreenPhotoPath = path }
+                                        .clickable { fullScreenGallery = draftImages to index }
                                 )
                                 Box(
                                     modifier = Modifier
@@ -586,37 +646,127 @@ fun NotesScreen() {
         )
     }
 
-    // Full-screen photo preview dialog
-    val previewPath = fullScreenPhotoPath
-    if (previewPath != null) {
+    // Full-screen swipeable photo gallery dialog with left/right arrows
+    val galleryPair = fullScreenGallery
+    if (galleryPair != null && galleryPair.first.isNotEmpty()) {
+        val photos = galleryPair.first
+        val initialIdx = galleryPair.second.coerceIn(0, photos.lastIndex)
+        val pagerState = rememberPagerState(initialPage = initialIdx) { photos.size }
+        val coroutineScope = rememberCoroutineScope()
+
         Dialog(
-            onDismissRequest = { fullScreenPhotoPath = null },
+            onDismissRequest = { fullScreenGallery = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.92f))
-                    .clickable { fullScreenPhotoPath = null }
+                    .background(Color.Black.copy(alpha = 0.94f))
             ) {
-                UniversalImageView(
-                    filePath = previewPath,
-                    contentDescription = "Полноэкранное фото",
-                    contentScale = ContentScale.Fit,
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        UniversalImageView(
+                            filePath = photos[page],
+                            contentDescription = "Фото ${page + 1} из ${photos.size}",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 64.dp)
+                        )
+                    }
+                }
+
+                // Top bar: counter pill + Close button
+                Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp)
-                )
-                IconButton(
-                    onClick = { fullScreenPhotoPath = null },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
                         .statusBarsPadding()
-                        .padding(16.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.2f))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Закрыть", tint = Color.White)
+                    if (photos.size > 1) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.18f))
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "${pagerState.currentPage + 1} / ${photos.size}",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+
+                    IconButton(
+                        onClick = { fullScreenGallery = null },
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.2f))
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Закрыть", tint = Color.White)
+                    }
+                }
+
+                // Left / Right navigation arrows when multiple photos exist
+                if (photos.size > 1) {
+                    if (pagerState.currentPage > 0) {
+                        IconButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 10.dp)
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "Предыдущее фото",
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+
+                    if (pagerState.currentPage < photos.lastIndex) {
+                        IconButton(
+                            onClick = {
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 10.dp)
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Следующее фото",
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

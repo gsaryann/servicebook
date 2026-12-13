@@ -35,8 +35,9 @@ sealed class Screen(val route: String) {
         fun createRoute(reminderId: String) = "edit_reminder/$reminderId"
     }
 
-    object DocumentViewer : Screen("document_viewer/{docId}") {
-        fun createRoute(docId: String) = "document_viewer/${Uri.encode(docId)}"
+    object DocumentViewer : Screen("document_viewer/{docId}?filter={filter}") {
+        fun createRoute(docId: String, filter: String = "SINGLE") =
+            "document_viewer/${Uri.encode(docId)}?filter=${Uri.encode(filter)}"
     }
 }
 

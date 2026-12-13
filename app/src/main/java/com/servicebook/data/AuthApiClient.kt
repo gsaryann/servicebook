@@ -26,8 +26,8 @@ class AuthApiException(
 ) : IOException(message, cause)
 
 object AuthApiClient {
-    private const val CONNECT_TIMEOUT_MS = 5_000
-    private const val READ_TIMEOUT_MS = 5_000
+    private const val CONNECT_TIMEOUT_MS = 30_000
+    private const val READ_TIMEOUT_MS = 45_000
     private const val MAX_RESPONSE_BYTES = 64 * 1024
 
     suspend fun createRequest(
@@ -149,7 +149,7 @@ object AuthApiClient {
     ): JSONObject {
         val normalizedBase = baseUrl.trim().trimEnd('/')
         if (!normalizedBase.startsWith("http://") && !normalizedBase.startsWith("https://")) {
-            throw AuthApiException("Адрес локального сервера должен начинаться с http:// или https://")
+            throw AuthApiException("Адрес сервера авторизации должен начинаться с http:// или https://")
         }
         val connection = try {
             (URL("$normalizedBase$path").openConnection() as HttpURLConnection).apply {
@@ -167,7 +167,7 @@ object AuthApiClient {
                 }
             }
         } catch (error: Exception) {
-            throw AuthApiException("Не удалось подключиться к локальному серверу ServiceBook", cause = error)
+            throw AuthApiException("Не удалось подключиться к серверу авторизации ServiceBook", cause = error)
         }
 
         try {
@@ -184,7 +184,7 @@ object AuthApiClient {
                     val read = input.read(buffer)
                     if (read < 0) break
                     total += read
-                    if (total > MAX_RESPONSE_BYTES) throw AuthApiException("Ответ локального сервера слишком большой")
+                    if (total > MAX_RESPONSE_BYTES) throw AuthApiException("Ответ сервера слишком большой")
                     output.write(buffer, 0, read)
                 }
                 output.toString(Charsets.UTF_8.name())
@@ -192,9 +192,9 @@ object AuthApiClient {
 
             if (statusCode !in 200..299) {
                 val detail = try {
-                    JSONObject(responseText).optString("detail").ifBlank { "Ошибка локального сервера (HTTP $statusCode)" }
+                    JSONObject(responseText).optString("detail").ifBlank { "Ошибка сервера авторизации (HTTP $statusCode)" }
                 } catch (_: JSONException) {
-                    "Ошибка локального сервера (HTTP $statusCode)"
+                    "Ошибка сервера авторизации (HTTP $statusCode)"
                 }
                 throw AuthApiException(detail, statusCode = statusCode)
             }
@@ -206,7 +206,7 @@ object AuthApiClient {
         } catch (error: AuthApiException) {
             throw error
         } catch (error: Exception) {
-            throw AuthApiException("Не удалось связаться с локальным сервером ServiceBook", cause = error)
+            throw AuthApiException("Не удалось связаться с сервером авторизации ServiceBook", cause = error)
         } finally {
             connection.disconnect()
         }
