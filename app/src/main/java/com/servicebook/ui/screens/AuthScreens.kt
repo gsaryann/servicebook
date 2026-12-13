@@ -94,6 +94,7 @@ fun LoginScreen(
             .background(BackgroundLight)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(bottom = 20.dp)
             .verticalScroll(rememberScrollState())
     ) {
@@ -324,7 +325,7 @@ fun RegisterScreen(
                 maxLength = 8,
                 visualTransformation = DateVisualTransformation(),
                 isError = touchedBirthDate && !isBirthDateValid,
-                errorMessage = "Укажите реальную дату рождения (например, 15051995)",
+                errorMessage = "Возраст от 14 до 105 лет (ДД.ММ.ГГГГ)",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = {
                     birthDateDigits = it
@@ -514,7 +515,7 @@ fun TelegramAuthScreen(
                 }
                 consecutivePollErrors += 1
                 if (consecutivePollErrors >= 3) {
-                    connectionError = error.message ?: "Нет соединения с локальным сервером. Проверьте Wi-Fi и запущенный сервер."
+                    connectionError = error.message ?: "Нет соединения с сервером авторизации. Проверьте интернет."
                 }
                 delay(if (consecutivePollErrors < 3) 1_000 else 2_500)
             }
@@ -735,6 +736,7 @@ fun CheckDataScreen(
             .background(BackgroundLight)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .padding(bottom = 20.dp)
             .verticalScroll(rememberScrollState())
     ) {
@@ -798,7 +800,7 @@ fun CheckDataScreen(
                 maxLength = 8,
                 visualTransformation = DateVisualTransformation(),
                 isError = birthDateDigits.isNotBlank() && !isBirthDateValid,
-                errorMessage = "Укажите реальную дату рождения",
+                errorMessage = "Возраст от 14 до 105 лет (ДД.ММ.ГГГГ)",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 onValueChange = { birthDateDigits = it }
             )
