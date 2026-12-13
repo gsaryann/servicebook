@@ -24,12 +24,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -235,6 +240,9 @@ fun DashboardScreen(
 
     var showMileageSheet by remember { mutableStateOf(false) }
     var showCarSwitcherSheet by remember { mutableStateOf(false) }
+    var showSeasonChecklistSheet by remember { mutableStateOf(false) }
+    var showDriverGuideSheet by remember { mutableStateOf(false) }
+    val currentSeason = remember { currentSeasonForMonth() }
     var inputMileage by remember(car.mileage) { mutableStateOf(if (car.mileage > 0) car.mileage.toString() else "") }
     var mileageError by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -360,71 +368,42 @@ fun DashboardScreen(
                 }
             }
         } else {
-            // Blue Mileage Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = NavyCard)
-            ) {
-                Column(modifier = Modifier.padding(24.dp)) {
-                    Text(
-                        text = "Текущий пробег",
-                        fontSize = 14.sp,
-                        color = Color(0xFFBAC7D5)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = formatMileage(car.mileage),
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SurfaceWhite
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "км",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFBAC7D5),
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                inputMileage = car.mileage.toString()
-                                mileageError = false
-                                showMileageSheet = true
-                            }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Обновить",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = SurfaceWhite
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Default.NorthEast,
-                            contentDescription = null,
-                            tint = SurfaceWhite,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+            // Live Season Mileage Card (digital odometer + native seasonal atmosphere + checklist chip)
+            LiveSeasonMileageCard(
+                mileage = car.mileage,
+                season = currentSeason,
+                onUpdateMileageClick = {
+                    inputMileage = car.mileage.toString()
+                    mileageError = false
+                    showMileageSheet = true
+                },
+                onSeasonChecklistClick = {
+                    showSeasonChecklistSheet = true
                 }
-            }
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Nearest Maintenance Banner
+            // Nearest Maintenance Banner with honest service lamp icon
             if (nearestReminder != null) {
                 val isOverdueBanner = nearestReminder.isOverdue || nearestReminder.remainingKm <= 0
-                val bannerContainer = if (isOverdueBanner) RedLight else OrangeLight
-                val bannerAccent = if (isOverdueBanner) RedDanger else OrangeAccent
+                val isSoonBanner = !isOverdueBanner && nearestReminder.remainingKm < 1000
+                val bannerContainer = when {
+                    isOverdueBanner -> RedLight
+                    isSoonBanner -> OrangeLight
+                    else -> Color(0xFFEAF8F0)
+                }
+                val bannerAccent = when {
+                    isOverdueBanner -> RedDanger
+                    isSoonBanner -> OrangeAccent
+                    else -> Color(0xFF27AE60)
+                }
+                val lampIcon = when {
+                    nearestReminder.title.contains("масл", ignoreCase = true) -> Icons.Default.WaterDrop
+                    nearestReminder.title.contains("тормоз", ignoreCase = true) ||
+                        nearestReminder.title.contains("колод", ignoreCase = true) -> Icons.Default.Speed
+                    else -> Icons.Default.Build
+                }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -432,42 +411,61 @@ fun DashboardScreen(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = bannerContainer)
                 ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            text = if (isOverdueBanner) "ПРОСРОЧЕНО ТО" else "БЛИЖАЙШЕЕ ТО",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = bannerAccent,
-                            letterSpacing = 1.sp
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = when {
-                                nearestReminder.remainingKm > 0 ->
-                                    "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
-                                nearestReminder.remainingKm == 0 ->
-                                    "${nearestReminder.title} · пора на обслуживание"
-                                else ->
-                                    "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
-                            },
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = bannerAccent
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = ValidationUtils.formatMaintenanceDueSubtitle(
-                                targetMileage = nearestReminder.targetMileage,
-                                targetDate = nearestReminder.targetDate,
-                                formattedMileage = formatMileage(nearestReminder.targetMileage)
-                            ),
-                            fontSize = 13.sp,
-                            color = TextSecondary
-                        )
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(bannerAccent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = lampIcon,
+                                    contentDescription = null,
+                                    tint = SurfaceWhite,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isOverdueBanner) "ПРОСРОЧЕНО ТО" else "БЛИЖАЙШЕЕ ТО",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = bannerAccent,
+                                    letterSpacing = 1.sp
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = when {
+                                        nearestReminder.remainingKm > 0 ->
+                                            "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
+                                        nearestReminder.remainingKm == 0 ->
+                                            "${nearestReminder.title} · пора на обслуживание"
+                                        else ->
+                                            "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
+                                    },
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = bannerAccent
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = ValidationUtils.formatMaintenanceDueSubtitle(
+                                        targetMileage = nearestReminder.targetMileage,
+                                        targetDate = nearestReminder.targetDate,
+                                        formattedMileage = formatMileage(nearestReminder.targetMileage)
+                                    ),
+                                    fontSize = 13.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "Все напоминания",
+                                text = "Все напоминания (${reminders.size})",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = bannerAccent
@@ -484,7 +482,7 @@ fun DashboardScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // + Новая запись
             PrimaryButton(
@@ -493,44 +491,57 @@ fun DashboardScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-        // Быстрые действия
-        Text(
-            text = "Быстрые действия",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = TextPrimary
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Документы Action
+        // Standalone Driver Guide card (replaces redundant "Быстрые действия" block)
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onDocumentsClick() },
+                .clickable { showDriverGuideSheet = true },
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
+                    .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
-                    contentDescription = null,
-                    tint = TextPrimary,
-                    modifier = Modifier.size(24.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(OrangeLight),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MenuBook,
+                        contentDescription = null,
+                        tint = OrangeAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
                 Spacer(modifier = Modifier.width(14.dp))
-                Text(
-                    text = "Документы",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Шпаргалка водителя",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Прикурить, лампочки приборки, мороз, перегрев",
+                        fontSize = 12.sp,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = Color(0xFF9CA3AF)
                 )
             }
         }
@@ -564,6 +575,19 @@ fun DashboardScreen(
         }
 
         Spacer(modifier = Modifier.height(30.dp))
+    }
+
+    if (showSeasonChecklistSheet) {
+        SeasonalChecklistSheet(
+            season = currentSeason,
+            onDismiss = { showSeasonChecklistSheet = false }
+        )
+    }
+
+    if (showDriverGuideSheet) {
+        DriverGuideSheet(
+            onDismiss = { showDriverGuideSheet = false }
+        )
     }
 
     if (showMileageSheet) {

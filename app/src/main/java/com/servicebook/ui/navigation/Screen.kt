@@ -44,5 +44,6 @@ enum class BottomTab(val title: String) {
     DASHBOARD("Главная"),
     HISTORY("История"),
     DOCUMENTS("Документы"),
+    NOTES("Заметки"),
     PROFILE("Профиль")
 }

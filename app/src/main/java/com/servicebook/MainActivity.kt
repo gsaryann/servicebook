@@ -53,6 +53,7 @@ import com.servicebook.ui.screens.EditRecordScreen
 import com.servicebook.ui.screens.EditReminderScreen
 import com.servicebook.ui.screens.HistoryScreen
 import com.servicebook.ui.screens.LoginScreen
+import com.servicebook.ui.screens.NotesScreen
 import com.servicebook.ui.screens.OnboardingScreen
 import com.servicebook.ui.screens.ProfileScreen
 import com.servicebook.ui.screens.RecordDetailsScreen
@@ -498,6 +499,7 @@ fun ServiceBookApp(
                                 navController.navigate(Screen.DocumentViewer.createRoute(docId))
                             }
                         )
+                        BottomTab.NOTES -> NotesScreen()
                         BottomTab.PROFILE -> ProfileScreen(
                             onMyCarClick = { navController.navigate(Screen.AddCar.route) },
                             onRemindersClick = { navController.navigate(Screen.Reminders.route) },

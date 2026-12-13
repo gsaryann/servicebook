@@ -28,6 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -73,6 +78,37 @@ import com.servicebook.ui.theme.TextTertiary
 import com.servicebook.util.UniversalImageView
 
 val categoriesList = listOf("Все", "Масло", "Тормоза", "Шины", "Другое")
+
+private data class CategoryVisual(
+    val icon: ImageVector,
+    val containerColor: Color,
+    val iconTint: Color
+)
+
+private fun categoryVisualFor(category: String): CategoryVisual {
+    return when (category.trim().lowercase()) {
+        "масло" -> CategoryVisual(
+            icon = Icons.Default.WaterDrop,
+            containerColor = Color(0xFFFEF3C7),
+            iconTint = Color(0xFFD97706)
+        )
+        "тормоза" -> CategoryVisual(
+            icon = Icons.Default.Speed,
+            containerColor = Color(0xFFFFEEEE),
+            iconTint = Color(0xFFD32F2F)
+        )
+        "шины" -> CategoryVisual(
+            icon = Icons.Default.DirectionsCar,
+            containerColor = Color(0xFFE9F0F8),
+            iconTint = Color(0xFF1E3A68)
+        )
+        else -> CategoryVisual(
+            icon = Icons.Default.Build,
+            containerColor = Color(0xFFF0F2F5),
+            iconTint = Color(0xFF4B5563)
+        )
+    }
+}
 
 @Composable
 fun HistoryScreen(
@@ -124,19 +160,31 @@ fun HistoryScreen(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(categoriesList) { cat ->
                 val isSelected = cat == selectedCategory
+                val dotColor = if (cat == "Все") null else categoryVisualFor(cat).iconTint
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(if (isSelected) NavyPrimary else ChipUnselected)
                         .clickable { selectedCategory = cat }
-                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    Text(
-                        text = cat,
-                        fontSize = 14.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (isSelected) SurfaceWhite else TextPrimary
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (dotColor != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) SurfaceWhite else dotColor)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = cat,
+                            fontSize = 14.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) SurfaceWhite else TextPrimary
+                        )
+                    }
                 }
             }
         }
@@ -244,6 +292,7 @@ fun HistoryScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(filteredRecords) { record ->
+                    val visual = categoryVisualFor(record.category)
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -254,9 +303,24 @@ fun HistoryScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
+                                .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(visual.containerColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = visual.icon,
+                                    contentDescription = record.category,
+                                    tint = visual.iconTint,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = record.title,

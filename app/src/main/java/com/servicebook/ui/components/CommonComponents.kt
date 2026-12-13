@@ -20,8 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -319,57 +321,47 @@ fun AppBottomNavigation(
         containerColor = SurfaceWhite,
         tonalElevation = 8.dp
     ) {
+        val navColors = NavigationBarItemDefaults.colors(
+            selectedIconColor = NavyPrimary,
+            selectedTextColor = NavyPrimary,
+            unselectedIconColor = TextTertiary,
+            unselectedTextColor = TextTertiary,
+            indicatorColor = Color(0xFFE9F0F8)
+        )
         NavigationBarItem(
             selected = currentTab == BottomTab.DASHBOARD,
             onClick = { onTabSelected(BottomTab.DASHBOARD) },
             icon = { Icon(Icons.Default.DirectionsCar, contentDescription = "Главная") },
-            label = { Text("Главная", fontSize = 12.sp) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = NavyPrimary,
-                selectedTextColor = NavyPrimary,
-                unselectedIconColor = TextTertiary,
-                unselectedTextColor = TextTertiary,
-                indicatorColor = Color(0xFFE9F0F8)
-            )
+            label = { Text("Главная", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            colors = navColors
         )
         NavigationBarItem(
             selected = currentTab == BottomTab.HISTORY,
             onClick = { onTabSelected(BottomTab.HISTORY) },
             icon = { Icon(Icons.Default.History, contentDescription = "История") },
-            label = { Text("История", fontSize = 12.sp) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = NavyPrimary,
-                selectedTextColor = NavyPrimary,
-                unselectedIconColor = TextTertiary,
-                unselectedTextColor = TextTertiary,
-                indicatorColor = Color(0xFFE9F0F8)
-            )
+            label = { Text("История", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            colors = navColors
         )
         NavigationBarItem(
             selected = currentTab == BottomTab.DOCUMENTS,
             onClick = { onTabSelected(BottomTab.DOCUMENTS) },
             icon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = "Документы") },
-            label = { Text("Документы", fontSize = 12.sp) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = NavyPrimary,
-                selectedTextColor = NavyPrimary,
-                unselectedIconColor = TextTertiary,
-                unselectedTextColor = TextTertiary,
-                indicatorColor = Color(0xFFE9F0F8)
-            )
+            label = { Text("Документы", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            colors = navColors
+        )
+        NavigationBarItem(
+            selected = currentTab == BottomTab.NOTES,
+            onClick = { onTabSelected(BottomTab.NOTES) },
+            icon = { Icon(Icons.Default.EditNote, contentDescription = "Заметки") },
+            label = { Text("Заметки", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            colors = navColors
         )
         NavigationBarItem(
             selected = currentTab == BottomTab.PROFILE,
             onClick = { onTabSelected(BottomTab.PROFILE) },
             icon = { Icon(Icons.Default.Person, contentDescription = "Профиль") },
-            label = { Text("Профиль", fontSize = 12.sp) },
-            colors = NavigationBarItemDefaults.colors(
-                selectedIconColor = NavyPrimary,
-                selectedTextColor = NavyPrimary,
-                unselectedIconColor = TextTertiary,
-                unselectedTextColor = TextTertiary,
-                indicatorColor = Color(0xFFE9F0F8)
-            )
+            label = { Text("Профиль", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            colors = navColors
         )
     }
 }

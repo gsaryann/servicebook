@@ -66,3 +66,12 @@ data class UserProfile(
     val birthDate: String = "",
     val phone: String = ""
 ) : Serializable
+
+data class NoteItem(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val body: String = "",
+    val imagePaths: List<String> = emptyList(),
+    val date: String,
+    val carId: String = "car-1"
+) : Serializable

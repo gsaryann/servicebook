@@ -26,14 +26,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -42,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
 import com.servicebook.model.DocumentFilter
+import com.servicebook.model.DocumentItem
+import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.PrimaryButton
 import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.components.TopBarHeader
@@ -63,6 +70,8 @@ import com.servicebook.ui.theme.BackgroundLight
 import com.servicebook.ui.theme.ChipUnselected
 import com.servicebook.ui.theme.NavyPrimary
 import com.servicebook.ui.theme.OrangeAccent
+import com.servicebook.ui.theme.RedDanger
+import com.servicebook.ui.theme.RedLight
 import com.servicebook.ui.theme.SurfaceWhite
 import com.servicebook.ui.theme.TextPrimary
 import com.servicebook.ui.theme.TextSecondary
@@ -83,12 +92,18 @@ fun DocumentsScreen(
     val documents by ServiceBookRepository.documents.collectAsState()
     var selectedFilter by remember { mutableStateOf(DocumentFilter.ALL) }
 
-    var showAddDocSheet by remember { mutableStateOf(false) }
-    var docIsReceipt by remember { mutableStateOf(true) }
+    var showAddDocSheet by rememberSaveable { mutableStateOf(false) }
+    var docIsReceipt by rememberSaveable { mutableStateOf(true) }
+    var docTitleInput by rememberSaveable { mutableStateOf("") }
+    var editingDoc by remember { mutableStateOf<DocumentItem?>(null) }
+    var editTitleInput by remember { mutableStateOf("") }
+    var editIsReceipt by remember { mutableStateOf(true) }
+    var showDeleteDocConfirm by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val editSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    fun resolveDocTitle(todayStr: String, isReceipt: Boolean): String {
-        return if (isReceipt) "Чек от $todayStr" else "Заказ-наряд от $todayStr"
+    fun resolveDocTitle(subject: String, isReceipt: Boolean): String {
+        return ServiceBookRepository.formatDocumentTitle(subject, isReceipt)
     }
 
     // Camera Launcher for Documents
@@ -97,14 +112,14 @@ fun DocumentsScreen(
     ) { bitmap ->
         if (bitmap != null) {
             val (path, size) = ImageUtils.saveBitmapToFile(context, bitmap, "doc_camera")
-            val todayStr = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
             ServiceBookRepository.addDocument(
-                title = resolveDocTitle(todayStr, docIsReceipt),
+                title = resolveDocTitle(docTitleInput, docIsReceipt),
                 format = "JPG",
                 size = size,
                 isReceipt = docIsReceipt,
                 filePath = path
             )
+            docTitleInput = ""
             showAddDocSheet = false
         }
     }
@@ -116,14 +131,14 @@ fun DocumentsScreen(
         if (uri != null) {
             val res = ImageUtils.saveUriToFile(context, uri, "doc_gallery")
             if (res != null) {
-                val todayStr = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
                 ServiceBookRepository.addDocument(
-                    title = resolveDocTitle(todayStr, docIsReceipt),
+                    title = resolveDocTitle(docTitleInput, docIsReceipt),
                     format = "JPG",
                     size = res.second,
                     isReceipt = docIsReceipt,
                     filePath = res.first
                 )
+                docTitleInput = ""
                 showAddDocSheet = false
             }
         }
@@ -136,14 +151,14 @@ fun DocumentsScreen(
         if (uri != null) {
             val res = ImageUtils.saveUriToFile(context, uri, "doc_pdf", "pdf")
             if (res != null) {
-                val todayStr = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date())
                 ServiceBookRepository.addDocument(
-                    title = resolveDocTitle(todayStr, docIsReceipt),
+                    title = resolveDocTitle(docTitleInput, docIsReceipt),
                     format = "PDF",
                     size = res.second,
                     isReceipt = docIsReceipt,
                     filePath = res.first
                 )
+                docTitleInput = ""
                 showAddDocSheet = false
             }
         }
@@ -243,6 +258,24 @@ fun DocumentsScreen(
                                 color = TextSecondary
                             )
                         }
+                        IconButton(
+                            onClick = {
+                                editingDoc = doc
+                                editTitleInput = doc.title
+                                editIsReceipt = doc.isReceipt
+                            },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(BackgroundLight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Редактировать документ",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -279,12 +312,20 @@ fun DocumentsScreen(
             text = "+ Добавить документ",
             onClick = {
                 docIsReceipt = selectedFilter != DocumentFilter.ORDERS
+                docTitleInput = ""
                 showAddDocSheet = true
             }
         )
     }
 
     if (showAddDocSheet) {
+        val quickChips = if (docIsReceipt) {
+            listOf("Замена масла", "Запчасти", "Шиномонтаж", "Мойка", "Фильтры")
+        } else {
+            listOf("ТО", "Диагностика", "Тормоза", "Подвеска", "Электрика")
+        }
+        val prefixLabel = if (docIsReceipt) "Чек" else "Заказ-наряд"
+
         ModalBottomSheet(
             onDismissRequest = { showAddDocSheet = false },
             sheetState = sheetState,
@@ -295,6 +336,7 @@ fun DocumentsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             ) {
                 Text(
@@ -305,12 +347,12 @@ fun DocumentsScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Выберите папку и добавьте фото с камеры или из галереи",
+                    text = "Выберите папку, задайте название и прикрепите файл",
                     fontSize = 14.sp,
                     color = TextSecondary
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(true to "Чеки", false to "Заказ-наряды").forEach { (isReceiptOption, label) ->
@@ -332,7 +374,38 @@ fun DocumentsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                CustomInputField(
+                    label = "За что документ? (будет: «$prefixLabel · ...»)",
+                    value = docTitleInput,
+                    maxLength = 60,
+                    placeholder = "Например: Замена масла",
+                    onValueChange = { docTitleInput = it }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(quickChips) { chip ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFFE9F0F8))
+                                .clickable { docTitleInput = chip }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = chip,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NavyPrimary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
 
                 PrimaryButton(
                     text = "Сделать снимок на камеру",
@@ -341,7 +414,7 @@ fun DocumentsScreen(
                     }
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 SecondaryButton(
                     text = "Выбрать фото из галереи",
@@ -350,7 +423,7 @@ fun DocumentsScreen(
                     }
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 SecondaryButton(
                     text = "Выбрать PDF-файл",
@@ -359,16 +432,146 @@ fun DocumentsScreen(
                     }
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 SecondaryButton(
                     text = "Отмена",
                     onClick = { showAddDocSheet = false }
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
+    }
+
+    val currentEditDoc = editingDoc
+    if (currentEditDoc != null) {
+        ModalBottomSheet(
+            onDismissRequest = { editingDoc = null },
+            sheetState = editSheetState,
+            containerColor = SurfaceWhite,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = "Редактировать документ",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
+                CustomInputField(
+                    label = "Название документа *",
+                    value = editTitleInput,
+                    maxLength = 60,
+                    placeholder = "Чек · Замена масла",
+                    onValueChange = { editTitleInput = it }
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(true to "Чеки", false to "Заказ-наряды").forEach { (isReceiptOption, label) ->
+                        val isSelected = editIsReceipt == isReceiptOption
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (isSelected) NavyPrimary else ChipUnselected)
+                                .clickable { editIsReceipt = isReceiptOption }
+                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 14.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) SurfaceWhite else TextPrimary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                PrimaryButton(
+                    text = "Сохранить изменения",
+                    enabled = editTitleInput.trim().isNotEmpty(),
+                    onClick = {
+                        ServiceBookRepository.updateDocument(
+                            docId = currentEditDoc.id,
+                            title = editTitleInput.trim(),
+                            isReceipt = editIsReceipt
+                        )
+                        editingDoc = null
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(RedLight)
+                        .clickable { showDeleteDocConfirm = true }
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Удалить документ",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = RedDanger
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+    }
+
+    if (showDeleteDocConfirm && currentEditDoc != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDocConfirm = false },
+            containerColor = SurfaceWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Удалить документ?",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Документ «${currentEditDoc.title}» будет удалён без возможности восстановления.",
+                    fontSize = 14.sp,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                PrimaryButton(
+                    text = "Удалить",
+                    onClick = {
+                        ServiceBookRepository.deleteDocument(currentEditDoc.id)
+                        showDeleteDocConfirm = false
+                        editingDoc = null
+                    }
+                )
+            },
+            dismissButton = {
+                SecondaryButton(
+                    text = "Отмена",
+                    onClick = { showDeleteDocConfirm = false }
+                )
+            }
+        )
     }
 }
 

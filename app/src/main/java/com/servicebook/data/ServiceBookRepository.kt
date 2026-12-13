@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.servicebook.model.Car
 import com.servicebook.model.DocumentItem
 import com.servicebook.model.MaintenanceReminder
+import com.servicebook.model.NoteItem
 import com.servicebook.model.ServiceRecord
 import com.servicebook.model.UserProfile
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,7 @@ object ServiceBookRepository {
     private var allRecords = mutableListOf<ServiceRecord>()
     private var allReminders = mutableListOf<MaintenanceReminder>()
     private var allDocuments = mutableListOf<DocumentItem>()
+    private var allNotes = mutableListOf<NoteItem>()
 
     private val _records = MutableStateFlow<List<ServiceRecord>>(emptyList())
     val records: StateFlow<List<ServiceRecord>> = _records.asStateFlow()
@@ -73,6 +75,9 @@ object ServiceBookRepository {
 
     private val _documents = MutableStateFlow<List<DocumentItem>>(emptyList())
     val documents: StateFlow<List<DocumentItem>> = _documents.asStateFlow()
+
+    private val _notes = MutableStateFlow<List<NoteItem>>(emptyList())
+    val notes: StateFlow<List<NoteItem>> = _notes.asStateFlow()
 
     private val _notificationsEnabled = MutableStateFlow(true)
     val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
@@ -86,12 +91,14 @@ object ServiceBookRepository {
             _records.value = allRecords.filter { it.carId == active.id }
             _reminders.value = allReminders.filter { it.carId == active.id }
             _documents.value = allDocuments.filter { it.carId == active.id }
+            _notes.value = allNotes.filter { it.carId == active.id }
         } else {
             _activeCarId.value = "car-1"
             _car.value = Car("", "", 0, "", 0)
             _records.value = allRecords.filter { it.carId == "car-1" }
             _reminders.value = allReminders.filter { it.carId == "car-1" }
             _documents.value = allDocuments.filter { it.carId == "car-1" }
+            _notes.value = allNotes.filter { it.carId == "car-1" }
         }
     }
 
@@ -116,10 +123,12 @@ object ServiceBookRepository {
         allRecords = mutableListOf()
         allDocuments = mutableListOf()
         allReminders = mutableListOf()
+        allNotes = mutableListOf()
         _car.value = Car("", "", 0, "", 0)
         _records.value = emptyList()
         _documents.value = emptyList()
         _reminders.value = emptyList()
+        _notes.value = emptyList()
         _notificationsEnabled.value = true
     }
 
@@ -456,6 +465,33 @@ object ServiceBookRepository {
             }
         }
         allReminders = remList
+
+        val noteList = mutableListOf<NoteItem>()
+        val noteArray = userObj.optJSONArray("notes")
+        if (noteArray != null) {
+            for (i in 0 until noteArray.length()) {
+                val n = noteArray.getJSONObject(i)
+                val imgArr = n.optJSONArray("imagePaths")
+                val imgs = mutableListOf<String>()
+                if (imgArr != null) {
+                    for (j in 0 until imgArr.length()) {
+                        val p = imgArr.optString(j, "")
+                        if (p.isNotBlank()) imgs.add(p)
+                    }
+                }
+                noteList.add(
+                    NoteItem(
+                        id = n.optString("id", "note-$i"),
+                        title = n.optString("title", ""),
+                        body = n.optString("body", ""),
+                        imagePaths = imgs,
+                        date = n.optString("date", ""),
+                        carId = n.optString("carId", "car-1").ifBlank { "car-1" }
+                    )
+                )
+            }
+        }
+        allNotes = noteList
         _notificationsEnabled.value = userObj.optBoolean("notificationsEnabled", true)
         syncActiveCarFlows()
     }
@@ -557,6 +593,23 @@ object ServiceBookRepository {
                     )
                 }
                 put("reminders", remArray)
+
+                val notesArray = JSONArray()
+                for (n in allNotes) {
+                    notesArray.put(
+                        JSONObject().apply {
+                            put("id", n.id)
+                            put("title", n.title)
+                            put("body", n.body)
+                            put("date", n.date)
+                            put("carId", n.carId)
+                            val imgs = JSONArray()
+                            n.imagePaths.forEach { imgs.put(it) }
+                            put("imagePaths", imgs)
+                        }
+                    )
+                }
+                put("notes", notesArray)
             }
 
             prefs.edit().apply {
@@ -586,10 +639,12 @@ object ServiceBookRepository {
         allRecords = mutableListOf()
         allDocuments = mutableListOf()
         allReminders = mutableListOf()
+        allNotes = mutableListOf()
         _car.value = Car("", "", 0, "", 0)
         _records.value = emptyList()
         _documents.value = emptyList()
         _reminders.value = emptyList()
+        _notes.value = emptyList()
         _notificationsEnabled.value = true
         saveRegistrationDraft(trimmedFirst, trimmedLast, trimmedBirth, trimmedPhone)
         // NOT logged in until code is verified!
@@ -655,10 +710,12 @@ object ServiceBookRepository {
         allRecords = mutableListOf()
         allDocuments = mutableListOf()
         allReminders = mutableListOf()
+        allNotes = mutableListOf()
         _car.value = Car("", "", 0, "", 0)
         _records.value = emptyList()
         _documents.value = emptyList()
         _reminders.value = emptyList()
+        _notes.value = emptyList()
         _notificationsEnabled.value = true
         _isLoggedIn.value = false
         return LoginResult.NEED_PROFILE
@@ -742,10 +799,12 @@ object ServiceBookRepository {
             allRecords = mutableListOf()
             allReminders = mutableListOf()
             allDocuments = mutableListOf()
+            allNotes = mutableListOf()
             _car.value = Car("", "", 0, "", 0)
             _records.value = emptyList()
             _reminders.value = emptyList()
             _documents.value = emptyList()
+            _notes.value = emptyList()
             _isLoggedIn.value = false
         }
     }
@@ -871,7 +930,7 @@ object ServiceBookRepository {
             val format = if (record.receiptFileName.endsWith(".pdf", ignoreCase = true)) "PDF" else "JPG"
             val docItem = DocumentItem(
                 id = "doc-${System.currentTimeMillis()}",
-                title = "Чек: ${record.title}",
+                title = formatDocumentTitle(record.title, isReceipt = true),
                 date = record.date,
                 fileFormat = format,
                 fileSize = record.receiptFileSize.ifBlank { "1.2 МБ" },
@@ -1027,7 +1086,7 @@ object ServiceBookRepository {
         }.toMutableList()
         if (updated.receiptDocId != null) {
             allDocuments = allDocuments.map { doc ->
-                if (doc.id == updated.receiptDocId) doc.copy(title = "Чек: ${updated.title}", date = updated.date)
+                if (doc.id == updated.receiptDocId) doc.copy(title = formatDocumentTitle(updated.title, isReceipt = doc.isReceipt), date = updated.date)
                 else doc
             }.toMutableList()
         }
@@ -1156,6 +1215,25 @@ object ServiceBookRepository {
         saveCurrentAccount()
     }
 
+    fun formatDocumentTitle(subject: String, isReceipt: Boolean): String {
+        val prefix = if (isReceipt) "Чек" else "Заказ-наряд"
+        val cleaned = subject.trim()
+            .removePrefix("Чек ·").removePrefix("Чек:")
+            .removePrefix("Заказ-наряд ·").removePrefix("Заказ-наряд:")
+            .trim()
+        return if (cleaned.isNotBlank()) "$prefix · $cleaned" else "$prefix · Обслуживание"
+    }
+
+    fun updateDocument(docId: String, title: String, isReceipt: Boolean) {
+        val trimmed = title.trim()
+        if (trimmed.isBlank()) return
+        allDocuments = allDocuments.map { doc ->
+            if (doc.id == docId) doc.copy(title = trimmed, isReceipt = isReceipt) else doc
+        }.toMutableList()
+        syncActiveCarFlows()
+        saveCurrentAccount()
+    }
+
     fun deleteDocument(docId: String) {
         allDocuments.removeAll { it.id == docId }
         allRecords = allRecords.map { rec ->
@@ -1163,6 +1241,73 @@ object ServiceBookRepository {
         }.toMutableList()
         syncActiveCarFlows()
         saveCurrentAccount()
+    }
+
+    fun addNote(title: String, body: String, imagePaths: List<String> = emptyList()): NoteItem {
+        val today = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+        val note = NoteItem(
+            id = "note-${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(4)}",
+            title = title.trim(),
+            body = body.trim(),
+            imagePaths = imagePaths.filter { it.isNotBlank() },
+            date = today,
+            carId = _activeCarId.value
+        )
+        allNotes.add(0, note)
+        syncActiveCarFlows()
+        saveCurrentAccount()
+        return note
+    }
+
+    fun updateNote(
+        noteId: String,
+        title: String,
+        body: String,
+        imagePaths: List<String>,
+        context: Context? = null
+    ) {
+        val oldNote = allNotes.firstOrNull { it.id == noteId } ?: return
+        val cleanedPaths = imagePaths.filter { it.isNotBlank() }
+        val removedPaths = oldNote.imagePaths.filter { it !in cleanedPaths }
+        allNotes = allNotes.map { n ->
+            if (n.id == noteId) n.copy(title = title.trim(), body = body.trim(), imagePaths = cleanedPaths)
+            else n
+        }.toMutableList()
+        if (context != null && removedPaths.isNotEmpty()) {
+            deleteUnreferencedFiles(context, removedPaths)
+        }
+        syncActiveCarFlows()
+        saveCurrentAccount()
+    }
+
+    fun deleteNote(noteId: String, context: Context? = null) {
+        val target = allNotes.firstOrNull { it.id == noteId } ?: return
+        allNotes.removeAll { it.id == noteId }
+        if (context != null && target.imagePaths.isNotEmpty()) {
+            deleteUnreferencedFiles(context, target.imagePaths)
+        }
+        syncActiveCarFlows()
+        saveCurrentAccount()
+    }
+
+    private fun deleteUnreferencedFiles(context: Context, candidatePaths: List<String>) {
+        try {
+            val filesDirCanonical = context.filesDir.canonicalFile
+            val stillReferenced = buildSet {
+                allRecords.mapNotNull { it.receiptFilePath }.forEach { add(it) }
+                allDocuments.mapNotNull { it.filePath }.forEach { add(it) }
+                allNotes.flatMap { it.imagePaths }.forEach { add(it) }
+            }
+            for (path in candidatePaths) {
+                if (path in stillReferenced) continue
+                try {
+                    val f = java.io.File(path).canonicalFile
+                    if (f.parentFile == filesDirCanonical && f.exists()) {
+                        f.delete()
+                    }
+                } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {}
     }
 
     fun updateUserProfile(first: String, last: String, birthDate: String) {
@@ -1178,10 +1323,12 @@ object ServiceBookRepository {
         allRecords = mutableListOf()
         allReminders = mutableListOf()
         allDocuments = mutableListOf()
+        allNotes = mutableListOf()
         _car.value = Car("", "", 0, "", 0)
         _records.value = emptyList()
         _reminders.value = emptyList()
         _documents.value = emptyList()
+        _notes.value = emptyList()
         _notificationsEnabled.value = true
         clearPendingAuth()
         clearAuthAttemptToken()
@@ -1210,6 +1357,7 @@ object ServiceBookRepository {
             val referencedPaths = buildSet {
                 allRecords.mapNotNull { it.receiptFilePath }.forEach { add(it) }
                 allDocuments.mapNotNull { it.filePath }.forEach { add(it) }
+                allNotes.flatMap { it.imagePaths }.forEach { add(it) }
             }
             for (path in referencedPaths) {
                 try {
@@ -1259,10 +1407,12 @@ object ServiceBookRepository {
         allRecords = mutableListOf()
         allReminders = mutableListOf()
         allDocuments = mutableListOf()
+        allNotes = mutableListOf()
         _car.value = Car("", "", 0, "", 0)
         _records.value = emptyList()
         _reminders.value = emptyList()
         _documents.value = emptyList()
+        _notes.value = emptyList()
         _notificationsEnabled.value = true
     }
 
@@ -1291,6 +1441,19 @@ object ServiceBookRepository {
                         if (p.isNotBlank()) {
                             val f = java.io.File(p).canonicalFile
                             if (f.parentFile == filesDirCanonical) paths.add(f)
+                        }
+                    }
+                }
+                val noteArr = obj.optJSONArray("notes")
+                if (noteArr != null) {
+                    for (i in 0 until noteArr.length()) {
+                        val imgs = noteArr.optJSONObject(i)?.optJSONArray("imagePaths") ?: continue
+                        for (j in 0 until imgs.length()) {
+                            val p = imgs.optString(j, "")
+                            if (p.isNotBlank()) {
+                                val f = java.io.File(p).canonicalFile
+                                if (f.parentFile == filesDirCanonical) paths.add(f)
+                            }
                         }
                     }
                 }
