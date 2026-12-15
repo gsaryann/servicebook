@@ -113,7 +113,11 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
     forecast = raw.get("forecast") if isinstance(raw.get("forecast"), dict) else {}
     forecast_days = forecast.get("forecastday") if isinstance(forecast.get("forecastday"), list) else []
 
-    place = str(location.get("name") or "").strip()
+    place_name = str(location.get("name") or "").strip()
+    region = str(location.get("region") or "").strip()
+    place = place_name
+    if region and region.casefold() != place_name.casefold():
+        place = ", ".join(part for part in (place_name, region) if part)
     temp_c = _to_float(current.get("temp_c"), 0.0)
     feels_like_c = _to_float(current.get("feelslike_c"), temp_c)
     code = _to_int(cond_obj.get("code"), 1003)

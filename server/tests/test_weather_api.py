@@ -148,3 +148,20 @@ class WeatherApiTests(unittest.TestCase):
             r = self.client.get("/api/v1/weather", params={"city": "Пермь"})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()["place"], "Пермь")
+
+
+    def test_normalize_includes_distinct_region_in_place(self):
+        raw = _sample_provider_response(place="Октябрьский")
+        raw["location"]["region"] = "Республика Башкортостан"
+
+        normalized = weather.normalize(raw)
+
+        self.assertEqual(normalized["place"], "Октябрьский, Республика Башкортостан")
+
+    def test_normalize_does_not_duplicate_region_matching_name(self):
+        raw = _sample_provider_response(place="Октябрьский")
+        raw["location"]["region"] = "Октябрьский"
+
+        normalized = weather.normalize(raw)
+
+        self.assertEqual(normalized["place"], "Октябрьский")
