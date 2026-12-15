@@ -97,7 +97,8 @@ fun ProfileScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val locationGranted = remember { mutableStateOf(LocationProvider.hasCoarsePermission(context)) }
+    val locationGranted = remember { mutableStateOf(LocationProvider.hasAnyPermission(context)) }
+    val locationPrecision = remember { mutableStateOf(LocationProvider.permissionLabel(context)) }
     val notificationGranted = remember {
         mutableStateOf(
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -107,11 +108,14 @@ fun ProfileScreen(
     val lifecycleOwner = context as? LifecycleOwner
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
         CareWeatherHolder.markLocationPrompted(context)
-        locationGranted.value = granted
-        if (granted) coroutineScope.launch { CareWeatherHolder.chooseAuto(context) }
+        locationGranted.value =
+            permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        locationPrecision.value = LocationProvider.permissionLabel(context)
+        if (locationGranted.value) coroutineScope.launch { CareWeatherHolder.chooseAuto(context) }
     }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -125,7 +129,8 @@ fun ProfileScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                locationGranted.value = LocationProvider.hasCoarsePermission(context)
+                locationGranted.value = LocationProvider.hasAnyPermission(context)
+                locationPrecision.value = LocationProvider.permissionLabel(context)
                 notificationGranted.value =
                     Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -137,18 +142,21 @@ fun ProfileScreen(
     }
 
     fun requestLocationAccess() {
-        if (LocationProvider.hasCoarsePermission(context)) {
+        if (LocationProvider.hasAnyPermission(context)) {
             locationGranted.value = true
+            locationPrecision.value = LocationProvider.permissionLabel(context)
             coroutineScope.launch { CareWeatherHolder.chooseAuto(context) }
             return
         }
         val activity = context as? Activity
-        val canShowRationale = activity != null &&
-            ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val canShowRationale = activity != null && (
+            ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION) ||
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION)
+        )
         if (CareWeatherHolder.hasPromptedLocationOnce(context) && !canShowRationale) {
             LocationProvider.openAppSettings(context)
         } else {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
     }
 
@@ -472,7 +480,7 @@ fun ProfileScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Геолокация", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text("Для погоды и сезонных советов", fontSize = 12.sp, color = TextSecondary)
+                    Text("Для погоды и сезонных советов · ${locationPrecision.value}", fontSize = 12.sp, color = TextSecondary)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Box(
