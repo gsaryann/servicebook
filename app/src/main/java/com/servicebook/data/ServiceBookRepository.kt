@@ -2,6 +2,7 @@ package com.servicebook.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.servicebook.model.AttachmentDraft
 import com.servicebook.model.Car
 import com.servicebook.model.DocumentItem
 import com.servicebook.model.MaintenanceReminder
@@ -126,13 +127,25 @@ object ServiceBookRepository {
 
     fun findRecordForDocument(docId: String): ServiceRecord? {
         val activeId = _activeCarId.value
-        val direct = allRecords.firstOrNull { it.carId == activeId && it.receiptDocId == docId }
+        val direct = allRecords.firstOrNull {
+            it.carId == activeId && (it.receiptDocId == docId || docId in it.attachmentDocIds)
+        }
         if (direct != null) return direct
         val doc = allDocuments.firstOrNull { it.id == docId } ?: return null
         if (!doc.filePath.isNullOrBlank()) {
             return allRecords.firstOrNull { it.carId == activeId && it.receiptFilePath == doc.filePath }
         }
         return null
+    }
+
+    fun getDocumentsForRecord(record: ServiceRecord): List<DocumentItem> {
+        val ids = buildList {
+            record.attachmentDocIds.forEach { if (it.isNotBlank() && it !in this) add(it) }
+            record.receiptDocId?.takeIf { it.isNotBlank() && it !in this }?.let { add(it) }
+        }
+        if (ids.isEmpty()) return emptyList()
+        val byId = allDocuments.associateBy { it.id }
+        return ids.mapNotNull { byId[it] }
     }
 
     fun getPhoneKey(phone: String): String {
@@ -450,7 +463,19 @@ object ServiceBookRepository {
                         receiptDrawableName = r.optString("receiptDrawableName", "receipt_oil"),
                         receiptFilePath = if (r.has("receiptFilePath") && !r.isNull("receiptFilePath")) r.getString("receiptFilePath") else null,
                         carId = r.optString("carId", "car-1").ifBlank { "car-1" },
-                        receiptDocId = if (r.has("receiptDocId") && !r.isNull("receiptDocId")) r.optString("receiptDocId").ifBlank { null } else null
+                        receiptDocId = if (r.has("receiptDocId") && !r.isNull("receiptDocId")) r.optString("receiptDocId").ifBlank { null } else null,
+                        attachmentDocIds = buildList {
+                            val attArr = r.optJSONArray("attachmentDocIds")
+                            if (attArr != null) {
+                                for (j in 0 until attArr.length()) {
+                                    val id = attArr.optString(j, "").trim()
+                                    if (id.isNotEmpty() && id !in this) add(id)
+                                }
+                            }
+                            if (isEmpty() && r.has("receiptDocId") && !r.isNull("receiptDocId")) {
+                                r.optString("receiptDocId").trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                            }
+                        }
                     )
                 )
             }
@@ -652,6 +677,11 @@ object ServiceBookRepository {
                         put("carId", r.carId)
                         if (r.receiptFilePath != null) put("receiptFilePath", r.receiptFilePath)
                         if (r.receiptDocId != null) put("receiptDocId", r.receiptDocId)
+                        if (r.attachmentDocIds.isNotEmpty()) {
+                            val attArr = JSONArray()
+                            r.attachmentDocIds.forEach { attArr.put(it) }
+                            put("attachmentDocIds", attArr)
+                        }
                     }
                     recArray.put(rObj)
                 }
@@ -1039,6 +1069,119 @@ object ServiceBookRepository {
                 }
             }
         }
+    }
+
+    const val MAX_RECORD_ATTACHMENTS = 5
+
+    fun addRecordWithAttachments(
+        record: ServiceRecord,
+        attachments: List<AttachmentDraft>,
+        extraReminderIds: Set<String> = emptySet()
+    ) {
+        val activeId = _activeCarId.value
+        val limited = attachments.take(MAX_RECORD_ATTACHMENTS)
+        val createdDocs = mutableListOf<DocumentItem>()
+        limited.forEachIndexed { idx, att ->
+            val docId = "doc-${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(4)}-$idx"
+            val docItem = DocumentItem(
+                id = docId,
+                title = formatDocumentTitle(att.title.ifBlank { record.title }, isReceipt = att.isReceipt),
+                date = record.date,
+                fileFormat = att.fileFormat.ifBlank { "JPG" }.uppercase(),
+                fileSize = att.fileSize.ifBlank { "1.2 МБ" },
+                isReceipt = att.isReceipt,
+                drawableResName = record.receiptDrawableName.ifBlank { "receipt_oil" },
+                filePath = att.filePath,
+                carId = activeId
+            )
+            allDocuments.add(0, docItem)
+            createdDocs.add(docItem)
+        }
+        val firstDoc = createdDocs.firstOrNull()
+        val firstDraft = limited.firstOrNull()
+        val scopedRecord = record.copy(
+            carId = activeId,
+            receiptDocId = firstDoc?.id,
+            receiptFilePath = firstDoc?.filePath,
+            receiptFileName = firstDraft?.fileName?.ifBlank { firstDoc?.title.orEmpty() } ?: "",
+            receiptFileSize = firstDoc?.fileSize ?: "",
+            attachmentDocIds = createdDocs.map { it.id }
+        )
+        allRecords.add(0, scopedRecord)
+        val updatedCarMileage = maxOf(_car.value.mileage, scopedRecord.mileage)
+        if (scopedRecord.mileage > _car.value.mileage) {
+            _cars.value = _cars.value.map { c ->
+                if (c.id == activeId) c.copy(mileage = scopedRecord.mileage) else c
+            }
+            recalcRemindersForCar(activeId, scopedRecord.mileage)
+        }
+        advanceMatchingRemindersOnRecord(activeId, scopedRecord, updatedCarMileage, extraReminderIds)
+        syncActiveCarFlows()
+        saveCurrentAccount()
+    }
+
+    fun updateRecordWithAttachments(
+        updated: ServiceRecord,
+        attachments: List<AttachmentDraft>
+    ) {
+        val activeId = _activeCarId.value
+        val limited = attachments.take(MAX_RECORD_ATTACHMENTS)
+        val resolvedIds = mutableListOf<String>()
+        val resolvedDocs = mutableListOf<DocumentItem>()
+
+        limited.forEachIndexed { idx, att ->
+            val existing = att.existingDocId?.let { id -> allDocuments.firstOrNull { it.id == id } }
+            if (existing != null) {
+                val updatedDoc = existing.copy(
+                    title = formatDocumentTitle(att.title.ifBlank { updated.title }, isReceipt = att.isReceipt),
+                    date = updated.date,
+                    isReceipt = att.isReceipt,
+                    fileFormat = att.fileFormat.ifBlank { existing.fileFormat }.uppercase(),
+                    fileSize = att.fileSize.ifBlank { existing.fileSize },
+                    filePath = att.filePath ?: existing.filePath
+                )
+                allDocuments = allDocuments.map { d -> if (d.id == existing.id) updatedDoc else d }.toMutableList()
+                resolvedIds.add(updatedDoc.id)
+                resolvedDocs.add(updatedDoc)
+            } else {
+                val docId = "doc-${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(4)}-$idx"
+                val newDoc = DocumentItem(
+                    id = docId,
+                    title = formatDocumentTitle(att.title.ifBlank { updated.title }, isReceipt = att.isReceipt),
+                    date = updated.date,
+                    fileFormat = att.fileFormat.ifBlank { "JPG" }.uppercase(),
+                    fileSize = att.fileSize.ifBlank { "1.2 МБ" },
+                    isReceipt = att.isReceipt,
+                    drawableResName = updated.receiptDrawableName.ifBlank { "receipt_oil" },
+                    filePath = att.filePath,
+                    carId = activeId
+                )
+                allDocuments.add(0, newDoc)
+                resolvedIds.add(newDoc.id)
+                resolvedDocs.add(newDoc)
+            }
+        }
+
+        val firstDoc = resolvedDocs.firstOrNull()
+        val firstDraft = limited.firstOrNull()
+        val finalRecord = updated.copy(
+            receiptDocId = firstDoc?.id,
+            receiptFilePath = firstDoc?.filePath,
+            receiptFileName = firstDraft?.fileName?.ifBlank { firstDoc?.title.orEmpty() } ?: "",
+            receiptFileSize = firstDoc?.fileSize ?: "",
+            attachmentDocIds = resolvedIds
+        )
+        allRecords = allRecords.map { rec ->
+            if (rec.id == finalRecord.id) finalRecord.copy(carId = rec.carId) else rec
+        }.toMutableList()
+        if (finalRecord.mileage > _car.value.mileage) {
+            _cars.value = _cars.value.map { c ->
+                if (c.id == activeId) c.copy(mileage = finalRecord.mileage) else c
+            }
+            recalcRemindersForCar(activeId, finalRecord.mileage)
+        }
+        syncActiveCarFlows()
+        saveCurrentAccount()
     }
 
     fun addRecord(record: ServiceRecord, extraReminderIds: Set<String> = emptySet()) {
@@ -1460,7 +1603,8 @@ object ServiceBookRepository {
             .removePrefix("Чек ·").removePrefix("Чек:")
             .removePrefix("Заказ-наряд ·").removePrefix("Заказ-наряд:")
             .trim()
-        return if (cleaned.isNotBlank()) "$prefix · $cleaned" else "$prefix · Обслуживание"
+        val compact = com.servicebook.ui.screens.parseComplexRecordTitle(cleaned).headline
+        return if (compact.isNotBlank()) "$prefix · $compact" else "$prefix · Обслуживание"
     }
 
     fun updateDocument(docId: String, title: String, isReceipt: Boolean) {
@@ -1499,12 +1643,16 @@ object ServiceBookRepository {
         val targetDoc = allDocuments.firstOrNull { it.id == docId }
         allDocuments.removeAll { it.id == docId }
         allRecords = allRecords.map { rec ->
-            if (rec.receiptDocId == docId || (targetDoc?.filePath != null && rec.receiptFilePath == targetDoc.filePath)) {
+            val updatedAttIds = rec.attachmentDocIds.filterNot { it == docId }
+            val wasPrimary = rec.receiptDocId == docId || (targetDoc?.filePath != null && rec.receiptFilePath == targetDoc.filePath)
+            if (wasPrimary || updatedAttIds.size != rec.attachmentDocIds.size) {
+                val nextDoc = updatedAttIds.firstOrNull()?.let { nextId -> allDocuments.firstOrNull { it.id == nextId } }
                 rec.copy(
-                    receiptDocId = null,
-                    receiptFileName = "",
-                    receiptFileSize = "",
-                    receiptFilePath = null
+                    receiptDocId = nextDoc?.id,
+                    receiptFileName = nextDoc?.title ?: "",
+                    receiptFileSize = nextDoc?.fileSize ?: "",
+                    receiptFilePath = nextDoc?.filePath,
+                    attachmentDocIds = updatedAttIds
                 )
             } else rec
         }.toMutableList()

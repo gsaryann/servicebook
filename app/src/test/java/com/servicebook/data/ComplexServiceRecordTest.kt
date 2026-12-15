@@ -122,4 +122,39 @@ class ComplexServiceRecordTest {
         assertEquals("ТО", cat)
         assertEquals("Комплексное ТО: Свечи зажигания, Диагностика, Лампа фары", title)
     }
+
+    @Test
+    fun recordSupportsMultipleAttachmentsWithPdfAndShortDocumentTitle() {
+        val record = com.servicebook.model.ServiceRecord(
+            title = "Комплексное ТО: Замена масла, Фильтры, Тормозные колодки",
+            category = "ТО",
+            date = "15.12.2026",
+            mileage = 92000,
+            price = 14000
+        )
+        val drafts = listOf(
+            com.servicebook.model.AttachmentDraft(
+                filePath = "/tmp/c1.jpg",
+                fileName = "c1.jpg",
+                fileFormat = "JPG",
+                fileSize = "900 КБ",
+                isReceipt = true
+            ),
+            com.servicebook.model.AttachmentDraft(
+                filePath = "/tmp/order.pdf",
+                fileName = "order.pdf",
+                fileFormat = "PDF",
+                fileSize = "420 КБ",
+                isReceipt = false
+            )
+        )
+        ServiceBookRepository.addRecordWithAttachments(record, drafts)
+
+        val saved = ServiceBookRepository.records.value.first()
+        val docs = ServiceBookRepository.getDocumentsForRecord(saved)
+        assertEquals(2, docs.size)
+        assertEquals("Чек · Комплексное ТО (3 работы)", docs[0].title)
+        assertEquals("Заказ-наряд · Комплексное ТО (3 работы)", docs[1].title)
+        assertEquals("PDF", docs[1].fileFormat)
+    }
 }

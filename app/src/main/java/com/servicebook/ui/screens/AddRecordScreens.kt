@@ -68,7 +68,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
+import com.servicebook.model.AttachmentDraft
 import com.servicebook.model.ServiceRecord
+import com.servicebook.ui.components.AttachmentSection
 import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.MultilineInputField
 import com.servicebook.ui.components.PrimaryButton
@@ -831,7 +833,6 @@ fun AddRecordStep2Screen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddRecordStep3Screen(
     category: String,
@@ -845,49 +846,12 @@ fun AddRecordStep3Screen(
     onBack: () -> Unit,
     onCancel: () -> Unit
 ) {
-    val context = LocalContext.current
-    var hasPhoto by remember { mutableStateOf(false) }
-    var photoFileName by remember { mutableStateOf("") }
-    var photoFileSize by remember { mutableStateOf("") }
-    var photoFilePath by remember { mutableStateOf<String?>(null) }
+    var attachments by remember { mutableStateOf<List<AttachmentDraft>>(emptyList()) }
     val chosenDrawableName = remember {
         when (category) {
             "Тормоза" -> "receipt_brakes"
             "Шины" -> "receipt_tires"
             else -> "receipt_oil"
-        }
-    }
-
-    var showSourceSheet by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    // Camera Launcher
-    val takePhotoLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicturePreview()
-    ) { bitmap ->
-        if (bitmap != null) {
-            val (path, size) = ImageUtils.saveBitmapToFile(context, bitmap, "receipt")
-            photoFilePath = path
-            photoFileSize = size
-            photoFileName = File(path).name
-            hasPhoto = true
-            showSourceSheet = false
-        }
-    }
-
-    // Gallery Picker Launcher
-    val pickImageLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            val res = ImageUtils.saveUriToFile(context, uri, "receipt")
-            if (res != null) {
-                photoFilePath = res.first
-                photoFileSize = res.second
-                photoFileName = File(res.first).name
-                hasPhoto = true
-                showSourceSheet = false
-            }
         }
     }
 
@@ -915,113 +879,31 @@ fun AddRecordStep3Screen(
 
         Column(modifier = Modifier.padding(horizontal = 24.dp)) {
             Text(
-                text = "Сохраните чек",
+                text = "Документы визита",
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Сделайте снимок на камеру или выберите из галереи.",
+                text = "Добавьте фото чеков или PDF заказ-наряда (до ${ServiceBookRepository.MAX_RECORD_ATTACHMENTS} файлов).",
                 fontSize = 15.sp,
                 color = TextSecondary
             )
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // PHOTO PREVIEW
-            if (hasPhoto) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(6.dp, RoundedCornerShape(16.dp)),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
-                ) {
-                    UniversalImageView(
-                        filePath = photoFilePath,
-                        drawableName = chosenDrawableName,
-                        contentDescription = "Чек",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(280.dp)
-                            .clip(RoundedCornerShape(16.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                }
+            AttachmentSection(
+                attachments = attachments,
+                defaultTitle = title,
+                fallbackDrawableName = chosenDrawableName,
+                onAttachmentsChange = { attachments = it }
+            )
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = photoFileName,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary
-                )
-                Text(
-                    text = "Прикреплён · $photoFileSize",
-                    fontSize = 13.sp,
-                    color = GreenSuccess
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                SecondaryButton(
-                    text = "Переснять или выбрать другое фото",
-                    onClick = { showSourceSheet = true }
-                )
-            } else {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showSourceSheet = true },
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
-                    border = androidx.compose.foundation.BorderStroke(1.5.dp, OrangeAccent.copy(alpha = 0.5f))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 36.dp, horizontal = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(OrangeLight),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CameraAlt,
-                                contentDescription = null,
-                                tint = OrangeAccent,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "Прикрепить фото чека или заказ-наряда",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Снять на камеру или загрузить из галереи",
-                            fontSize = 13.sp,
-                            color = TextSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             PrimaryButton(
-                text = "Сохранить запись",
+                text = if (attachments.isEmpty()) "Сохранить без документов" else "Сохранить запись (${attachments.size})",
                 onClick = {
                     val record = ServiceRecord(
                         title = title,
@@ -1030,98 +912,12 @@ fun AddRecordStep3Screen(
                         mileage = mileage,
                         price = price,
                         note = note,
-                        receiptFileName = if (hasPhoto) photoFileName else "",
-                        receiptFileSize = if (hasPhoto) photoFileSize else "",
-                        receiptDrawableName = chosenDrawableName,
-                        receiptFilePath = photoFilePath
+                        receiptDrawableName = chosenDrawableName
                     )
-                    ServiceBookRepository.addRecord(record, extraReminderIds)
+                    ServiceBookRepository.addRecordWithAttachments(record, attachments, extraReminderIds)
                     onSaved()
                 }
             )
-
-            if (!hasPhoto) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "Сохранить без фото чека",
-                    fontSize = 14.sp,
-                    color = TextSecondary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val record = ServiceRecord(
-                                title = title,
-                                category = category,
-                                date = date,
-                                mileage = mileage,
-                                price = price,
-                                note = note,
-                                receiptFileName = "",
-                                receiptDrawableName = ""
-                            )
-                            ServiceBookRepository.addRecord(record, extraReminderIds)
-                            onSaved()
-                        }
-                        .padding(8.dp),
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    }
-
-    if (showSourceSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showSourceSheet = false },
-            sheetState = sheetState,
-            containerColor = SurfaceWhite,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(24.dp)
-            ) {
-                Text(
-                    text = "Добавить фото",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Сделайте реальный снимок чека или выберите файл",
-                    fontSize = 14.sp,
-                    color = TextSecondary
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                PrimaryButton(
-                    text = "Сделать снимок на камеру",
-                    onClick = {
-                        takePhotoLauncher.launch(null)
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                SecondaryButton(
-                    text = "Выбрать фото из галереи",
-                    onClick = {
-                        pickImageLauncher.launch("image/*")
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                SecondaryButton(
-                    text = "Отмена",
-                    onClick = { showSourceSheet = false }
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-            }
         }
     }
 }

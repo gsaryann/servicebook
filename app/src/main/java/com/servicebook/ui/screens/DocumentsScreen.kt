@@ -255,9 +255,12 @@ fun DocumentsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = doc.title,
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = TextPrimary
+                                color = TextPrimary,
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                lineHeight = 20.sp
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(

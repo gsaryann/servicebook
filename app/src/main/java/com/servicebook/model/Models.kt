@@ -12,6 +12,16 @@ data class Car(
     val id: String = "car-1"
 ) : Serializable
 
+data class AttachmentDraft(
+    val existingDocId: String? = null,
+    val filePath: String? = null,
+    val fileName: String = "",
+    val fileFormat: String = "JPG",
+    val fileSize: String = "",
+    val isReceipt: Boolean = true,
+    val title: String = ""
+) : Serializable
+
 data class ServiceRecord(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -25,7 +35,8 @@ data class ServiceRecord(
     val receiptDrawableName: String = "receipt_oil",
     val receiptFilePath: String? = null,
     val carId: String = "car-1",
-    val receiptDocId: String? = null
+    val receiptDocId: String? = null,
+    val attachmentDocIds: List<String> = emptyList()
 ) : Serializable
 
 data class MaintenanceReminder(
