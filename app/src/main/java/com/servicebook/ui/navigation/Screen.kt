@@ -31,6 +31,7 @@ sealed class Screen(val route: String) {
     }
 
     object Reminders : Screen("reminders")
+    object Care : Screen("care")
     object EditReminder : Screen("edit_reminder/{reminderId}") {
         fun createRoute(reminderId: String) = "edit_reminder/$reminderId"
     }

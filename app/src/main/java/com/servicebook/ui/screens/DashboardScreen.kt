@@ -1,5 +1,8 @@
 package com.servicebook.ui.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,16 +29,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -46,8 +51,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +71,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
+import com.servicebook.data.weather.PlaceMode
+import com.servicebook.ui.care.CareWeatherHolder
+import com.servicebook.ui.care.LocationProvider
+import com.servicebook.ui.care.buildAdvice
+import com.servicebook.ui.care.conditionLabelRu
+import com.servicebook.ui.care.formatTempCelsius
+import com.servicebook.ui.care.weatherOrNull
 import com.servicebook.util.ValidationUtils
 import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.PrimaryButton
@@ -71,6 +85,7 @@ import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.components.TopBarHeader
 import com.servicebook.ui.theme.BackgroundLight
 import com.servicebook.ui.theme.NavyCard
+import com.servicebook.ui.theme.NavyPrimary
 import com.servicebook.ui.theme.OrangeAccent
 import com.servicebook.ui.theme.OrangeLight
 import com.servicebook.ui.theme.RedDanger
@@ -257,6 +272,13 @@ fun AddCarScreen(
     }
 }
 
+private fun seasonTileName(season: AppSeason): String = when (season) {
+    AppSeason.WINTER -> "Зима"
+    AppSeason.SPRING -> "Весна"
+    AppSeason.SUMMER -> "Лето"
+    AppSeason.AUTUMN -> "Осень"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
@@ -264,12 +286,16 @@ fun DashboardScreen(
     onAllRemindersClick: () -> Unit,
     onDocumentsClick: () -> Unit,
     onRecordDetailsClick: (String) -> Unit,
-    onAddNewCarClick: () -> Unit = {}
+    onAddNewCarClick: () -> Unit = {},
+    onCareClick: () -> Unit
 ) {
     val car by ServiceBookRepository.car.collectAsState()
     val cars by ServiceBookRepository.cars.collectAsState()
     val records by ServiceBookRepository.records.collectAsState()
     val reminders by ServiceBookRepository.reminders.collectAsState()
+    val checkedChecklistIds by ServiceBookRepository.checkedChecklistIds.collectAsState()
+    val weatherLoadResult by CareWeatherHolder.loadResult.collectAsState()
+    val weatherPlaceMode by CareWeatherHolder.placeMode.collectAsState()
 
     var showMileageSheet by remember { mutableStateOf(false) }
     var showCarSwitcherSheet by remember { mutableStateOf(false) }
@@ -278,12 +304,42 @@ fun DashboardScreen(
     var carPendingDelete by remember { mutableStateOf<com.servicebook.model.Car?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var showDriverGuideSheet by remember { mutableStateOf(false) }
-    val currentSeason = remember { currentSeasonForMonth() }
+    var showLocationRationaleDialog by remember { mutableStateOf(false) }
+    val today = remember { ServiceBookRepository.clock() }
+    val currentSeason = remember(today) { currentSeasonForMonth(today.monthValue) }
+    val seasonItems = remember(currentSeason) { seasonalChecklistFor(currentSeason) }
+    val seasonDoneCount = seasonItems.count { it.id in checkedChecklistIds }
+    val currentWeather = weatherLoadResult.weatherOrNull()
+    val topCareAdvice = remember(currentSeason, currentWeather, checkedChecklistIds, today) {
+        buildAdvice(currentSeason, currentWeather, checkedChecklistIds, today).firstOrNull()
+    }
     var inputMileage by remember(car.mileage) { mutableStateOf(if (car.mileage > 0) car.mileage.toString() else "") }
     var mileageError by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val carSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        CareWeatherHolder.markLocationPrompted(context)
+        if (granted) {
+            scope.launch { CareWeatherHolder.refresh(context) }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        CareWeatherHolder.ensureInitialized(context)
+        if (weatherPlaceMode == PlaceMode.AUTO &&
+            !LocationProvider.hasCoarsePermission(context) &&
+            !CareWeatherHolder.hasPromptedLocationOnce(context)
+        ) {
+            CareWeatherHolder.markLocationPrompted(context)
+            showLocationRationaleDialog = true
+        } else {
+            CareWeatherHolder.refresh(context)
+        }
+    }
 
     val nearestReminder = reminders.sortedWith(
         compareByDescending<com.servicebook.model.MaintenanceReminder> { it.isOverdue || it.remainingKm <= 0 }
@@ -609,11 +665,104 @@ fun DashboardScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Standalone Driver Guide card (replaces redundant "Быстрые действия" block)
+        // Two-tile row: Driver Guide + Season Checklist
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Card(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { showDriverGuideSheet = true },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(OrangeLight),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = OrangeAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Шпаргалка водителя",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Офлайн-инструкции",
+                        fontSize = 12.sp,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { showSeasonChecklistSheet = true },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BackgroundLight),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Checklist,
+                            contentDescription = null,
+                            tint = NavyPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "${seasonTileName(currentSeason)} · чек-лист",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "$seasonDoneCount из ${seasonItems.size}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Care section block: temperature, condition, top advice of the day
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { showDriverGuideSheet = true },
+                .clickable { onCareClick() },
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
         ) {
@@ -627,28 +776,43 @@ fun DashboardScreen(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(OrangeLight),
+                        .background(BackgroundLight),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.MenuBook,
+                        imageVector = Icons.Default.Thermostat,
                         contentDescription = null,
-                        tint = OrangeAccent,
+                        tint = NavyPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Шпаргалка водителя",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Забота об авто",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        if (currentWeather != null) {
+                            Text(
+                                text = "${formatTempCelsius(currentWeather.tempC)} · ${conditionLabelRu(currentWeather.condition)}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = OrangeAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Прикурить, лампочки приборки, мороз, перегрев",
-                        fontSize = 12.sp,
+                        text = topCareAdvice?.title ?: "Советы по сезону",
+                        fontSize = 13.sp,
                         color = TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -696,13 +860,46 @@ fun DashboardScreen(
     if (showSeasonChecklistSheet) {
         SeasonalChecklistSheet(
             season = currentSeason,
+            weather = currentWeather,
             onDismiss = { showSeasonChecklistSheet = false }
         )
     }
 
     if (showDriverGuideSheet) {
         DriverGuideSheet(
-            onDismiss = { showDriverGuideSheet = false }
+            onDismiss = { showDriverGuideSheet = false },
+            weather = currentWeather,
+            onOpenChecklistItem = {
+                showDriverGuideSheet = false
+                showSeasonChecklistSheet = true
+            }
+        )
+    }
+
+    if (showLocationRationaleDialog) {
+        AlertDialog(
+            onDismissRequest = { showLocationRationaleDialog = false },
+            title = { Text("Погода для советов по авто") },
+            text = {
+                Text(
+                    "Чтобы подсказывать актуальные сезонные проверки, приложению нужно примерное местоположение (округляется до ~10 км). Вы также можете выбрать город вручную на экране «Забота об авто»."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLocationRationaleDialog = false
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    }
+                ) {
+                    Text("Разрешить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLocationRationaleDialog = false }) {
+                    Text("Не сейчас")
+                }
+            }
         )
     }
 
