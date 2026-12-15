@@ -120,8 +120,8 @@ class AdviceEngineTest {
                 DayForecast(tomorrow, minC = 9.0, maxC = 13.0, rainChance = 49, snowChance = 0)
             )
         )
-        assertNotNull(relevanceLabel("au1", weather50))
-        assertNull(relevanceLabel("au1", weather49))
+        assertNotNull(relevanceLabel("au1", weather50, today))
+        assertNull(relevanceLabel("au1", weather49, today))
     }
 
     @Test

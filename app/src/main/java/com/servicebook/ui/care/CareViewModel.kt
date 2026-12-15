@@ -91,8 +91,8 @@ class WeatherLoader(
 
     private fun localizeManualCity(inputCity: String, weather: Weather): Weather {
         val hasCyrillicInput = inputCity.any { it in '\u0400'..'\u04FF' }
-        val hasCyrillicServer = weather.place.any { it in '\u0400'..'\u04FF' }
-        val displayCity = if (hasCyrillicInput && !hasCyrillicServer) {
+        val hasLatinServer = weather.place.any { it in 'A'..'Z' || it in 'a'..'z' }
+        val displayCity = if (hasCyrillicInput && hasLatinServer) {
             inputCity.replaceFirstChar { it.titlecase() }
         } else {
             weather.place.ifBlank { inputCity }

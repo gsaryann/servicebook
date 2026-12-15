@@ -262,4 +262,19 @@ class WeatherLoaderTest {
         assertEquals("Пермь", loaded?.place)
         assertEquals(-14.0, loaded?.tempC ?: 0.0, 0.001)
     }
+
+    @Test
+    fun manualCyrillicCityDropsEnglishRegionSuffixFromServer() = runBlocking {
+        val loader = WeatherLoader(
+            store = store,
+            fetch = { sampleWeather("Лос-Анджелес, California", tempC = 22.0) },
+            coarseLocation = { null },
+            clock = { nowMs },
+            dispatcher = Dispatchers.Unconfined
+        )
+
+        val res = loader.chooseCity("лос-анджелес") as LoadResult.Fresh
+        assertEquals("Лос-анджелес", res.weather.place)
+        assertEquals("Лос-анджелес", store.manualCity)
+    }
 }
