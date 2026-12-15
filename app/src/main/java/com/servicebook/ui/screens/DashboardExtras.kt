@@ -137,6 +137,14 @@ fun currentSeasonForMonth(month: Int = LocalDate.now().monthValue): AppSeason = 
     else -> AppSeason.AUTUMN
 }
 
+fun seasonCycleId(date: LocalDate = LocalDate.now()): String = when (date.monthValue) {
+    12 -> "winter-${date.year}"
+    1, 2 -> "winter-${date.year - 1}"
+    3, 4, 5 -> "spring-${date.year}"
+    6, 7, 8 -> "summer-${date.year}"
+    else -> "autumn-${date.year}"
+}
+
 data class SeasonalCheckItem(val id: String, val title: String, val detail: String)
 
 fun seasonalChecklistFor(season: AppSeason): List<SeasonalCheckItem> = when (season) {

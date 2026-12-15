@@ -46,6 +46,7 @@ object ServiceBookRepository {
 
     private var sharedPrefs: SharedPreferences? = null
     private var appContext: Context? = null
+    var clock: () -> LocalDate = { LocalDate.now() }
 
     private val _isLoggedIn = MutableStateFlow(false)
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn.asStateFlow()
@@ -105,7 +106,8 @@ object ServiceBookRepository {
         _reminders.value = allReminders.filter { it.carId == activeId }
         _documents.value = allDocuments.filter { it.carId == activeId }
         _notes.value = allNotes.filter { it.carId == activeId }
-        val prefix = "$activeId:"
+        val cycle = com.servicebook.ui.screens.seasonCycleId(clock())
+        val prefix = "$activeId:$cycle:"
         _checkedChecklistIds.value = allChecklistCheckedIds
             .filter { it.startsWith(prefix) }
             .map { it.removePrefix(prefix) }
@@ -113,7 +115,8 @@ object ServiceBookRepository {
     }
 
     fun toggleChecklistItem(itemId: String) {
-        val scopedKey = "${_activeCarId.value}:$itemId"
+        val cycle = com.servicebook.ui.screens.seasonCycleId(clock())
+        val scopedKey = "${_activeCarId.value}:$cycle:$itemId"
         if (!allChecklistCheckedIds.add(scopedKey)) {
             allChecklistCheckedIds.remove(scopedKey)
         }
@@ -541,10 +544,28 @@ object ServiceBookRepository {
         allNotes = noteList
         val checkedSet = mutableSetOf<String>()
         val checkedArray = userObj.optJSONArray("checkedChecklistIds")
+        val today = clock()
+        val currentCycle = com.servicebook.ui.screens.seasonCycleId(today)
+        val currentSeasonItemIds = com.servicebook.ui.screens.seasonalChecklistFor(
+            com.servicebook.ui.screens.currentSeasonForMonth(today.monthValue)
+        ).map { it.id }.toSet()
+        var migratedLegacy = false
         if (checkedArray != null) {
             for (i in 0 until checkedArray.length()) {
                 val entry = checkedArray.optString(i, "")
-                if (entry.isNotBlank()) checkedSet.add(entry)
+                if (entry.isBlank()) continue
+                val parts = entry.split(":")
+                when {
+                    parts.size >= 3 -> checkedSet.add(entry)
+                    parts.size == 2 -> {
+                        migratedLegacy = true
+                        val legacyCarId = parts[0]
+                        val legacyItemId = parts[1]
+                        if (legacyItemId in currentSeasonItemIds) {
+                            checkedSet.add("$legacyCarId:$currentCycle:$legacyItemId")
+                        }
+                    }
+                }
             }
         }
         allChecklistCheckedIds = checkedSet
@@ -560,6 +581,9 @@ object ServiceBookRepository {
         _linkedAuthProviders.value = providersSet
         _notificationsEnabled.value = userObj.optBoolean("notificationsEnabled", true)
         syncActiveCarFlows()
+        if (migratedLegacy) {
+            saveCurrentAccount()
+        }
     }
 
     private fun saveCurrentAccount() {
