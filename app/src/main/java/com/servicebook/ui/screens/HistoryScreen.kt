@@ -323,13 +323,27 @@ fun HistoryScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(14.dp))
+                            val parsedTitle = remember(record.title) { parseComplexRecordTitle(record.title) }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = record.title,
-                                    fontSize = 16.sp,
+                                    text = parsedTitle.headline,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
+                                    color = TextPrimary,
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    lineHeight = 20.sp
                                 )
+                                if (parsedTitle.items.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = parsedTitle.items.joinToString(", "),
+                                        fontSize = 12.sp,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "${record.date} · ${formatMileage(record.mileage)} км",
@@ -355,6 +369,32 @@ fun HistoryScreen(
             }
         }
     }
+}
+
+internal data class FormattedRecordTitle(
+    val headline: String,
+    val items: List<String>
+)
+
+internal fun parseComplexRecordTitle(rawTitle: String): FormattedRecordTitle {
+    val prefix = "Комплексное ТО:"
+    if (!rawTitle.startsWith(prefix, ignoreCase = true)) {
+        return FormattedRecordTitle(rawTitle, emptyList())
+    }
+    val items = rawTitle.substring(prefix.length)
+        .split(",")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    if (items.size <= 1) {
+        return FormattedRecordTitle(items.firstOrNull() ?: rawTitle, emptyList())
+    }
+    val word = when {
+        items.size % 100 in 11..19 -> "работ"
+        items.size % 10 == 1 -> "работа"
+        items.size % 10 in 2..4 -> "работы"
+        else -> "работ"
+    }
+    return FormattedRecordTitle("Комплексное ТО (${items.size} $word)", items)
 }
 
 @Composable
@@ -399,6 +439,8 @@ fun RecordDetailsScreen(
             onBackClick = onBack
         )
 
+        val parsedDetailsTitle = remember(record.title) { parseComplexRecordTitle(record.title) }
+
         Column(
             modifier = Modifier
                 .padding(horizontal = 24.dp)
@@ -412,18 +454,58 @@ fun RecordDetailsScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = record.title,
-                fontSize = 28.sp,
+                text = parsedDetailsTitle.headline,
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = "Детали обслуживания",
                 fontSize = 15.sp,
                 color = TextSecondary
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            if (parsedDetailsTitle.items.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Выполненные работы",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextSecondary
+                        )
+                        parsedDetailsTitle.items.forEach { work ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(com.servicebook.ui.theme.OrangeAccent)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = work,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             Card(
                 modifier = Modifier.fillMaxWidth(),

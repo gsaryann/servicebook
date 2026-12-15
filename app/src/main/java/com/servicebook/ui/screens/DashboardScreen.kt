@@ -551,9 +551,10 @@ fun DashboardScreen(
                                         "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
                                 },
                                 fontSize = 14.sp,
+                                lineHeight = 19.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = bannerAccent,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
@@ -815,6 +816,7 @@ fun DashboardScreen(
 
         // Последняя работа Action
         if (lastRecord != null) {
+            val parsedLast = remember(lastRecord.title) { parseComplexRecordTitle(lastRecord.title) }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -822,19 +824,31 @@ fun DashboardScreen(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         text = "Последняя работа",
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         color = TextSecondary
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "${lastRecord.title} · ${formatPrice(lastRecord.price)} ₽",
-                        fontSize = 16.sp,
+                        text = "${parsedLast.headline} · ${formatPrice(lastRecord.price)} ₽",
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    if (parsedLast.items.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = parsedLast.items.joinToString(", "),
+                            fontSize = 12.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
