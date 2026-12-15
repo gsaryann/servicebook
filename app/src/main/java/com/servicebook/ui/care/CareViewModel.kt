@@ -41,6 +41,9 @@ class WeatherLoader(
                 val res = fetchAndSave(WeatherQuery.City(city))
                 if (res is LoadResult.Fresh) {
                     val localized = localizeManualCity(city, res.weather)
+                    if (localized.place != city) {
+                        store.setManualCity(localized.place)
+                    }
                     if (localized != res.weather) {
                         store.saveWeather(localized)
                         return@withContext LoadResult.Fresh(localized)
@@ -91,9 +94,15 @@ class WeatherLoader(
 
     private fun localizeManualCity(inputCity: String, weather: Weather): Weather {
         val hasCyrillicInput = inputCity.any { it in '\u0400'..'\u04FF' }
-        val hasLatinServer = weather.place.any { it in 'A'..'Z' || it in 'a'..'z' }
-        val displayCity = if (hasCyrillicInput && hasLatinServer) {
-            inputCity.replaceFirstChar { it.titlecase() }
+        val hasLatinAnywhere = weather.place.any { it in 'A'..'Z' || it in 'a'..'z' } ||
+            inputCity.any { it in 'A'..'Z' || it in 'a'..'z' }
+        val displayCity = if (hasCyrillicInput && hasLatinAnywhere) {
+            val cyrillicParts = inputCity.split(",")
+                .map { it.trim() }
+                .filter { part -> part.isNotEmpty() && !part.any { it in 'A'..'Z' || it in 'a'..'z' } }
+            val cleaned = cyrillicParts.joinToString(", ")
+                .ifBlank { inputCity.substringBefore(",").trim().ifBlank { inputCity.trim() } }
+            cleaned.replaceFirstChar { it.titlecase() }
         } else {
             weather.place.ifBlank { inputCity }
         }
