@@ -17,6 +17,8 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+import weather
+
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
@@ -28,9 +30,12 @@ SESSION_TTL = max(300, int(os.getenv("SESSION_TTL_SECONDS", str(30 * 24 * 3600))
 COOLDOWN_SECONDS = 15
 STALE_REQUEST_PURGE_SECONDS = 3600
 MAX_REQUESTS_PER_MINUTE_PER_IP = 10
+MAX_WEATHER_REQUESTS_PER_MINUTE_PER_IP = 30
 
 ip_request_counts: dict[str, list[int]] = {}
 _rate_limit_lock = threading.Lock()
+weather_ip_counts: dict[str, list[int]] = {}
+_weather_rate_limit_lock = threading.Lock()
 
 
 def _extract_client_ip(request: Request) -> str:
@@ -242,6 +247,63 @@ class BotReject(BaseModel):
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "servicebook-auth"}
+
+
+@app.get("/api/v1/weather")
+def get_weather(
+    request: Request,
+    lat: float | None = None,
+    lon: float | None = None,
+    city: str | None = None,
+) -> dict:
+    client_ip = _extract_client_ip(request)
+    now = int(time.time())
+    with _weather_rate_limit_lock:
+        stale_ips = [
+            ip for ip, ts_list in weather_ip_counts.items()
+            if not any(now - t < 60 for t in ts_list)
+        ]
+        for stale_ip in stale_ips:
+            del weather_ip_counts[stale_ip]
+        history = [t for t in weather_ip_counts.get(client_ip, []) if now - t < 60]
+        if len(history) >= MAX_WEATHER_REQUESTS_PER_MINUTE_PER_IP:
+            weather_ip_counts[client_ip] = history
+            raise HTTPException(status_code=429, detail="Слишком много запросов погоды")
+        history.append(now)
+        weather_ip_counts[client_ip] = history
+
+    has_lat = lat is not None
+    has_lon = lon is not None
+    clean_city = city.strip() if city is not None else ""
+    has_city = bool(clean_city)
+
+    if has_city and (has_lat or has_lon):
+        raise HTTPException(status_code=400, detail="Укажите либо координаты, либо город")
+    if not has_city and not (has_lat and has_lon):
+        raise HTTPException(status_code=400, detail="Укажите координаты (lat, lon) или город (city)")
+
+    if has_city:
+        if len(clean_city) > 80:
+            raise HTTPException(status_code=400, detail="Слишком длинное название города")
+        cache_key = f"city:{clean_city.casefold()}"
+        provider_query = clean_city
+    else:
+        assert lat is not None and lon is not None
+        if not (-90.0 <= lat <= 90.0) or not (-180.0 <= lon <= 180.0):
+            raise HTTPException(status_code=400, detail="Некорректные координаты")
+        rlat = weather.round_coord(lat)
+        rlon = weather.round_coord(lon)
+        cache_key = f"coord:{rlat:.1f},{rlon:.1f}"
+        provider_query = f"{rlat:.1f},{rlon:.1f}"
+
+    try:
+        return weather.get_weather_for_query(cache_key, provider_query)
+    except weather.CityNotFound:
+        raise HTTPException(status_code=404, detail="Город не найден")
+    except weather.DailyCapReached:
+        raise HTTPException(status_code=503, detail="Лимит запросов погоды на сегодня исчерпан")
+    except weather.ProviderError:
+        raise HTTPException(status_code=502, detail="Сервис погоды временно недоступен")
 
 
 @app.post("/auth/requests", response_model=AuthRequestOut)

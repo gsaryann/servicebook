@@ -34,7 +34,7 @@ jobs:
         run: python -m pytest tests -v
       - name: Compile Python modules
         run: |
-          python -m py_compile server/main.py server/tests/test_auth_api.py server/tests/test_account_deletion.py
+          python -m py_compile server/main.py server/weather.py server/tests/test_auth_api.py server/tests/test_account_deletion.py server/tests/test_weather_api.py
           python -m py_compile bot/telegram_bot.py bot/tests/test_telegram_bot.py
 
   android-build:
