@@ -248,16 +248,9 @@ fun RemindersScreen(
                                     containerColor = SurfaceWhite
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Редактировать", color = TextPrimary) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onConfigureReminder(reminder.id)
-                                        }
-                                    )
-                                    DropdownMenuItem(
                                         text = {
                                             Text(
-                                                "Перенести без записи (+${formatMileage(reminder.intervalKm)} км)",
+                                                "Уже делал, перенести (+${formatMileage(reminder.intervalKm)} км)",
                                                 color = TextPrimary
                                             )
                                         },
@@ -775,27 +768,6 @@ fun EditReminderScreen(
                     onSaved()
                 }
             )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            SecondaryButton(
-                text = "Отметить выполненным (+${formatMileage(reminder.intervalKm)} км)",
-                onClick = {
-                    ServiceBookRepository.completeReminder(reminder.id)
-                    onSaved()
-                }
-            )
-
-            if (reminder.previousTargetMileage != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                SecondaryButton(
-                    text = "Вернуть в невыполненное (${formatMileage(reminder.previousTargetMileage)} км)",
-                    onClick = {
-                        ServiceBookRepository.undoCompleteReminder(reminder.id)
-                        onSaved()
-                    }
-                )
-            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
