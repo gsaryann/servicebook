@@ -1,5 +1,14 @@
 package com.servicebook.ui.screens
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,6 +63,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
+import com.servicebook.ui.care.LocationProvider
 import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.PrimaryButton
 import com.servicebook.ui.components.SecondaryButton
@@ -580,6 +590,36 @@ fun EditReminderScreen(
     }
     var intervalKm by remember { mutableStateOf(reminder.intervalKm.toString()) }
     var pushEnabled by remember { mutableStateOf(reminder.pushEnabled) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        context.getSharedPreferences("servicebook_permissions", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("notifications_requested", true).apply()
+        pushEnabled = granted
+        if (!granted) ServiceBookRepository.setNotificationsEnabled(false)
+    }
+
+    fun enablePushNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            pushEnabled = true
+            return
+        }
+        val activity = context as? Activity
+        val canShowRationale = activity != null &&
+            ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+        val requested = context.getSharedPreferences("servicebook_permissions", android.content.Context.MODE_PRIVATE)
+            .getBoolean("notifications_requested", false)
+        if (requested && !canShowRationale) {
+            LocationProvider.openAppSettings(context)
+        } else {
+            context.getSharedPreferences("servicebook_permissions", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("notifications_requested", true).apply()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -696,7 +736,7 @@ fun EditReminderScreen(
                     }
                     Switch(
                         checked = pushEnabled,
-                        onCheckedChange = { pushEnabled = it },
+                        onCheckedChange = { enabled -> if (enabled) enablePushNotifications() else pushEnabled = false },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = SurfaceWhite,
                             checkedTrackColor = GreenSuccess

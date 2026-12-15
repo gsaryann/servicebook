@@ -1,5 +1,18 @@
 package com.servicebook.ui.screens
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.compose.runtime.DisposableEffect
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +66,8 @@ import com.servicebook.BuildConfig
 import com.servicebook.data.AuthApiClient
 import com.servicebook.data.AuthApiException
 import com.servicebook.data.ServiceBookRepository
+import com.servicebook.ui.care.CareWeatherHolder
+import com.servicebook.ui.care.LocationProvider
 import com.servicebook.ui.components.CustomInputField
 import com.servicebook.ui.components.PrimaryButton
 import com.servicebook.ui.components.SecondaryButton
@@ -82,6 +97,80 @@ fun ProfileScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val locationGranted = remember { mutableStateOf(LocationProvider.hasCoarsePermission(context)) }
+    val notificationGranted = remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val lifecycleOwner = context as? LifecycleOwner
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        CareWeatherHolder.markLocationPrompted(context)
+        locationGranted.value = granted
+        if (granted) coroutineScope.launch { CareWeatherHolder.chooseAuto(context) }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        context.getSharedPreferences("servicebook_permissions", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("notifications_requested", true).apply()
+        notificationGranted.value = granted
+        ServiceBookRepository.setNotificationsEnabled(granted)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                locationGranted.value = LocationProvider.hasCoarsePermission(context)
+                notificationGranted.value =
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                if (locationGranted.value) coroutineScope.launch { CareWeatherHolder.refresh(context) }
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
+
+    fun requestLocationAccess() {
+        if (LocationProvider.hasCoarsePermission(context)) {
+            locationGranted.value = true
+            coroutineScope.launch { CareWeatherHolder.chooseAuto(context) }
+            return
+        }
+        val activity = context as? Activity
+        val canShowRationale = activity != null &&
+            ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (CareWeatherHolder.hasPromptedLocationOnce(context) && !canShowRationale) {
+            LocationProvider.openAppSettings(context)
+        } else {
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+    }
+
+    fun requestNotificationAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationGranted.value = true
+            ServiceBookRepository.setNotificationsEnabled(!ServiceBookRepository.notificationsEnabled.value)
+            return
+        }
+        val activity = context as? Activity
+        val canShowRationale = activity != null &&
+            ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+        if (!canShowRationale && notificationPermissionWasRequested(context)) {
+            LocationProvider.openAppSettings(context)
+        } else {
+            context.getSharedPreferences("servicebook_permissions", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("notifications_requested", true).apply()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val userProfile by ServiceBookRepository.userProfile.collectAsState()
     val car by ServiceBookRepository.car.collectAsState()
     val reminders by ServiceBookRepository.reminders.collectAsState()
@@ -323,7 +412,7 @@ fun ProfileScreen(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { ServiceBookRepository.setNotificationsEnabled(!notificationsEnabled) },
+                .clickable { requestNotificationAccess() },
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
         ) {
@@ -360,6 +449,43 @@ fun ProfileScreen(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (notificationsEnabled) GreenSuccess else TextSecondary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // GPS access is managed independently from manual city selection.
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { requestLocationAccess() },
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Геолокация", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text("Для погоды и сезонных советов", fontSize = 12.sp, color = TextSecondary)
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (locationGranted.value) GreenLight else Color(0xFFF0F2F5))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (locationGranted.value) "ВКЛ" else "ВЫКЛ",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (locationGranted.value) GreenSuccess else TextSecondary
                     )
                 }
             }
@@ -699,3 +825,8 @@ fun ProfileScreen(
         )
     }
 }
+
+
+private fun notificationPermissionWasRequested(context: android.content.Context): Boolean =
+    context.getSharedPreferences("servicebook_permissions", android.content.Context.MODE_PRIVATE)
+        .getBoolean("notifications_requested", false)

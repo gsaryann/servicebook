@@ -38,6 +38,8 @@ import com.servicebook.data.AuthApiClient
 import com.servicebook.data.AuthRequest
 import com.servicebook.data.PendingAuthSession
 import com.servicebook.data.ServiceBookRepository
+import com.servicebook.ui.care.CareWeatherHolder
+import com.servicebook.ui.care.LocationProvider
 import com.servicebook.ui.components.AppBottomNavigation
 import com.servicebook.ui.navigation.BottomTab
 import com.servicebook.ui.navigation.Screen
@@ -107,12 +109,28 @@ fun ServiceBookApp(
     val isLoggedIn by ServiceBookRepository.isLoggedIn.collectAsState()
     var currentBottomTab by rememberSaveable { mutableStateOf(BottomTab.DASHBOARD) }
 
-    // Ask on the first app launch, independently of the authentication flow.
+    // Request notifications first, then location, without coupling the two decisions.
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        CareWeatherHolder.markLocationPrompted(context)
+        if (granted) {
+            coroutineScope.launch { CareWeatherHolder.chooseAuto(context) }
+        } else {
+            coroutineScope.launch { CareWeatherHolder.refresh(context) }
+        }
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* The user can change this later in system app settings. */ }
+    ) {
+        requestInitialLocationPermission(
+            context = context,
+            locationPermissionLauncher = locationPermissionLauncher
+        )
+    }
 
     LaunchedEffect(Unit) {
+        CareWeatherHolder.ensureInitialized(context)
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
@@ -121,6 +139,8 @@ fun ServiceBookApp(
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            requestInitialLocationPermission(context, locationPermissionLauncher)
         }
     }
 
@@ -752,5 +772,23 @@ internal fun performTelegramBackNavigation(
     clearPendingRequestState()
     if (!popBackStack()) {
         navigateToLogin()
+    }
+}
+
+
+private fun requestInitialLocationPermission(
+    context: android.content.Context,
+    launcher: androidx.activity.compose.ManagedActivityResultLauncher<String, Boolean>
+) {
+    CareWeatherHolder.ensureInitialized(context)
+    if (LocationProvider.hasCoarsePermission(context)) {
+        CareWeatherHolder.markLocationPrompted(context)
+        return
+    }
+    if (!CareWeatherHolder.hasPromptedLocationOnce(context)) {
+        CareWeatherHolder.markLocationPrompted(context)
+        launcher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+    } else {
+        // A previous denial is respected; the user can enable location from Profile.
     }
 }
