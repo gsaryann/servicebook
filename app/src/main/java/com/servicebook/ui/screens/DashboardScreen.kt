@@ -1,8 +1,5 @@
 package com.servicebook.ui.screens
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -295,7 +292,6 @@ fun DashboardScreen(
     val reminders by ServiceBookRepository.reminders.collectAsState()
     val checkedChecklistIds by ServiceBookRepository.checkedChecklistIds.collectAsState()
     val weatherLoadResult by CareWeatherHolder.loadResult.collectAsState()
-    val weatherPlaceMode by CareWeatherHolder.placeMode.collectAsState()
 
     var showMileageSheet by remember { mutableStateOf(false) }
     var showCarSwitcherSheet by remember { mutableStateOf(false) }
@@ -304,7 +300,6 @@ fun DashboardScreen(
     var carPendingDelete by remember { mutableStateOf<com.servicebook.model.Car?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var showDriverGuideSheet by remember { mutableStateOf(false) }
-    var showLocationRationaleDialog by remember { mutableStateOf(false) }
     val today = remember { ServiceBookRepository.clock() }
     val currentSeason = remember(today) { currentSeasonForMonth(today.monthValue) }
     val seasonItems = remember(currentSeason) { seasonalChecklistFor(currentSeason) }
@@ -319,26 +314,9 @@ fun DashboardScreen(
     val carSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        CareWeatherHolder.markLocationPrompted(context)
-        if (granted) {
-            scope.launch { CareWeatherHolder.refresh(context) }
-        }
-    }
-
     LaunchedEffect(Unit) {
         CareWeatherHolder.ensureInitialized(context)
-        if (weatherPlaceMode == PlaceMode.AUTO &&
-            !LocationProvider.hasCoarsePermission(context) &&
-            !CareWeatherHolder.hasPromptedLocationOnce(context)
-        ) {
-            CareWeatherHolder.markLocationPrompted(context)
-            showLocationRationaleDialog = true
-        } else {
-            CareWeatherHolder.refresh(context)
-        }
+        CareWeatherHolder.refresh(context)
     }
 
     val nearestReminder = reminders.sortedWith(
@@ -872,33 +850,6 @@ fun DashboardScreen(
             onOpenChecklistItem = {
                 showDriverGuideSheet = false
                 showSeasonChecklistSheet = true
-            }
-        )
-    }
-
-    if (showLocationRationaleDialog) {
-        AlertDialog(
-            onDismissRequest = { showLocationRationaleDialog = false },
-            title = { Text("Погода для советов по авто") },
-            text = {
-                Text(
-                    "Чтобы подсказывать актуальные сезонные проверки, приложению нужно примерное местоположение (округляется до ~10 км). Вы также можете выбрать город вручную на экране «Забота об авто»."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showLocationRationaleDialog = false
-                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    }
-                ) {
-                    Text("Разрешить")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLocationRationaleDialog = false }) {
-                    Text("Не сейчас")
-                }
             }
         )
     }
