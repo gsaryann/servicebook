@@ -85,4 +85,30 @@ class ComplexServiceRecordTest {
         assertEquals(121000, updatedCustom.targetMileage)
         assertFalse(updatedCustom.isOverdue)
     }
+
+    @Test
+    fun updateRecordAttachesNewReceiptDocumentWhenAddedLater() {
+        ServiceBookRepository.addRecord(
+            title = "Замена масла",
+            category = "Масло",
+            date = "15.12.2026",
+            mileage = 91000,
+            price = 4500,
+            note = "Без чека изначально"
+        )
+        val initialRecord = ServiceBookRepository.records.value.first()
+        assertEquals(0, ServiceBookRepository.documents.value.size)
+
+        ServiceBookRepository.updateRecord(
+            initialRecord.copy(
+                receiptFileName = "Чек_1234.jpg",
+                receiptFileSize = "840 КБ",
+                receiptFilePath = "/tmp/receipt_1234.jpg"
+            )
+        )
+
+        val updatedRecord = ServiceBookRepository.records.value.first()
+        assertEquals(1, ServiceBookRepository.documents.value.size)
+        assertEquals(ServiceBookRepository.documents.value.first().id, updatedRecord.receiptDocId)
+    }
 }

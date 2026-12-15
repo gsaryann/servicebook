@@ -1256,20 +1256,49 @@ object ServiceBookRepository {
 
     fun updateRecord(updated: ServiceRecord) {
         val activeId = _activeCarId.value
-        allRecords = allRecords.map { rec ->
-            if (rec.id == updated.id) updated.copy(carId = rec.carId) else rec
-        }.toMutableList()
-        if (updated.receiptDocId != null) {
+        val hasReceipt = updated.receiptFileName.isNotBlank() || !updated.receiptFilePath.isNullOrBlank()
+        var resolvedDocId = updated.receiptDocId
+        if (hasReceipt && resolvedDocId == null) {
+            val format = if (updated.receiptFileName.endsWith(".pdf", ignoreCase = true)) "PDF" else "JPG"
+            val newDoc = DocumentItem(
+                id = "doc-${System.currentTimeMillis()}",
+                title = formatDocumentTitle(updated.title, isReceipt = true),
+                date = updated.date,
+                fileFormat = format,
+                fileSize = updated.receiptFileSize.ifBlank { "1.2 МБ" },
+                isReceipt = true,
+                drawableResName = updated.receiptDrawableName.ifBlank { "receipt_oil" },
+                filePath = updated.receiptFilePath,
+                carId = activeId
+            )
+            allDocuments.add(0, newDoc)
+            resolvedDocId = newDoc.id
+        } else if (resolvedDocId != null && hasReceipt) {
+            val format = if (updated.receiptFileName.endsWith(".pdf", ignoreCase = true)) "PDF" else "JPG"
             allDocuments = allDocuments.map { doc ->
-                if (doc.id == updated.receiptDocId) doc.copy(title = formatDocumentTitle(updated.title, isReceipt = doc.isReceipt), date = updated.date)
-                else doc
+                if (doc.id == resolvedDocId) {
+                    doc.copy(
+                        title = formatDocumentTitle(updated.title, isReceipt = doc.isReceipt),
+                        date = updated.date,
+                        fileFormat = format,
+                        fileSize = updated.receiptFileSize.ifBlank { doc.fileSize },
+                        filePath = updated.receiptFilePath ?: doc.filePath
+                    )
+                } else doc
             }.toMutableList()
+        } else if (!hasReceipt) {
+            resolvedDocId = null
         }
-        if (updated.mileage > _car.value.mileage) {
+
+        val finalRecord = updated.copy(receiptDocId = resolvedDocId)
+        allRecords = allRecords.map { rec ->
+            if (rec.id == finalRecord.id) finalRecord.copy(carId = rec.carId) else rec
+        }.toMutableList()
+        if (finalRecord.mileage > _car.value.mileage) {
             _cars.value = _cars.value.map { c ->
-                if (c.id == activeId) c.copy(mileage = updated.mileage) else c
+                if (c.id == activeId) c.copy(mileage = finalRecord.mileage) else c
             }
-            recalcRemindersForCar(activeId, updated.mileage)
+            recalcRemindersForCar(activeId, finalRecord.mileage)
         }
         syncActiveCarFlows()
         saveCurrentAccount()
