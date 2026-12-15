@@ -57,12 +57,6 @@ fun careUiState(
         null
     }
 
-    val modeLabel = if (placeMode == PlaceMode.MANUAL) {
-        "Ваш город: ${weather.place}"
-    } else {
-        "Определено: ${weather.place}"
-    }
-
     return CareUiState(
         weatherAvailable = true,
         showUnavailableBlock = false,
@@ -70,8 +64,8 @@ fun careUiState(
         showChooseCityButton = false,
         temperatureText = formatTempCelsius(weather.tempC),
         conditionText = conditionLabelRu(weather.condition),
-        placeChipText = "Где вы сейчас: ${weather.place}",
-        placeModeLabel = modeLabel,
+        placeChipText = weather.place,
+        placeModeLabel = null,
         updatedAgoText = updatedAgo,
         forecastText = forecastLine(weather, today),
         advice = advice

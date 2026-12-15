@@ -251,15 +251,6 @@ fun CareScreen(
                             }
                         }
 
-                        if (!uiState.placeModeLabel.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = uiState.placeModeLabel,
-                                fontSize = 11.sp,
-                                color = Color(0xFFBAC7D5)
-                            )
-                        }
-
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Row(

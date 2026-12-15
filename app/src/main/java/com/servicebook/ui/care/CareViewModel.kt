@@ -38,7 +38,15 @@ class WeatherLoader(
         if (store.placeMode == PlaceMode.MANUAL) {
             val city = store.manualCity?.trim()
             if (!city.isNullOrBlank()) {
-                return@withContext fetchAndSave(WeatherQuery.City(city))
+                val res = fetchAndSave(WeatherQuery.City(city))
+                if (res is LoadResult.Fresh) {
+                    val localized = localizeManualCity(city, res.weather)
+                    if (localized != res.weather) {
+                        store.saveWeather(localized)
+                        return@withContext LoadResult.Fresh(localized)
+                    }
+                }
+                return@withContext res
             }
         }
 
@@ -70,14 +78,26 @@ class WeatherLoader(
         if (trimmed.isBlank()) return@withContext LoadResult.CityNotFound
         return@withContext try {
             val weather = fetch(WeatherQuery.City(trimmed))
-            store.setManualCity(weather.place.ifBlank { trimmed })
-            store.saveWeather(weather)
-            LoadResult.Fresh(weather)
+            val localizedWeather = localizeManualCity(trimmed, weather)
+            store.setManualCity(localizedWeather.place)
+            store.saveWeather(localizedWeather)
+            LoadResult.Fresh(localizedWeather)
         } catch (e: WeatherApiException) {
             if (e.isCityNotFound) LoadResult.CityNotFound else LoadResult.Failed(store.loadWeather())
         } catch (_: Exception) {
             LoadResult.Failed(store.loadWeather())
         }
+    }
+
+    private fun localizeManualCity(inputCity: String, weather: Weather): Weather {
+        val hasCyrillicInput = inputCity.any { it in '\u0400'..'\u04FF' }
+        val hasCyrillicServer = weather.place.any { it in '\u0400'..'\u04FF' }
+        val displayCity = if (hasCyrillicInput && !hasCyrillicServer) {
+            inputCity.replaceFirstChar { it.titlecase() }
+        } else {
+            weather.place.ifBlank { inputCity }
+        }
+        return if (displayCity != weather.place) weather.copy(place = displayCity) else weather
     }
 
     fun chooseAuto() {
