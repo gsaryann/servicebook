@@ -59,6 +59,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
+import com.servicebook.data.weather.Weather
+import com.servicebook.ui.care.GUIDE_TO_CHECKLIST_ITEM
+import com.servicebook.ui.care.relevanceLabel
 import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.theme.BackgroundLight
 import com.servicebook.ui.theme.ChipUnselected
@@ -384,15 +387,29 @@ fun LiveSeasonMileageCard(
     }
 }
 
+fun orderChecklistItems(
+    items: List<SeasonalCheckItem>,
+    weather: Weather?,
+    checkedIds: Set<String> = emptySet()
+): List<SeasonalCheckItem> {
+    val (checked, unchecked) = items.partition { it.id in checkedIds }
+    if (weather == null) return unchecked + checked
+    val (uncheckedRelevant, uncheckedOther) = unchecked.partition { relevanceLabel(it.id, weather) != null }
+    val (checkedRelevant, checkedOther) = checked.partition { relevanceLabel(it.id, weather) != null }
+    return uncheckedRelevant + uncheckedOther + checkedRelevant + checkedOther
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SeasonalChecklistSheet(
     season: AppSeason,
+    weather: Weather? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val items = remember(season) { seasonalChecklistFor(season) }
     val checkedIds by ServiceBookRepository.checkedChecklistIds.collectAsState()
+    val orderedItems = remember { orderChecklistItems(items, weather, checkedIds) }
     val doneCount = items.count { it.id in checkedIds }
 
     ModalBottomSheet(
@@ -436,8 +453,9 @@ fun SeasonalChecklistSheet(
             )
             Spacer(modifier = Modifier.height(16.dp))
 
-            items.forEach { item ->
+            orderedItems.forEach { item ->
                 val isChecked = item.id in checkedIds
+                val relLabel = relevanceLabel(item.id, weather)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -478,6 +496,22 @@ fun SeasonalChecklistSheet(
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary
                         )
+                        if (relLabel != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(OrangeLight)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = relLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OrangeAccent
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = item.detail,
@@ -574,11 +608,27 @@ internal val DRIVER_GUIDE_TOPICS = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DriverGuideSheet(
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    initialTopicId: String? = null,
+    weather: Weather? = null,
+    onOpenChecklistItem: ((String) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTopicId by remember { mutableStateOf(DRIVER_GUIDE_TOPICS.first().id) }
+    var selectedTopicId by remember {
+        mutableStateOf(
+            initialTopicId?.takeIf { id -> DRIVER_GUIDE_TOPICS.any { it.id == id } }
+                ?: DRIVER_GUIDE_TOPICS.first().id
+        )
+    }
     val topic = DRIVER_GUIDE_TOPICS.firstOrNull { it.id == selectedTopicId } ?: DRIVER_GUIDE_TOPICS.first()
+    val topicRelevance = relevanceLabel(topic.id, weather)
+    val currentSeasonItems = remember {
+        seasonalChecklistFor(currentSeasonForMonth(ServiceBookRepository.clock().monthValue))
+    }
+    val linkedChecklistItem = remember(topic.id, currentSeasonItems) {
+        val targetId = GUIDE_TO_CHECKLIST_ITEM[topic.id]
+        if (targetId != null) currentSeasonItems.firstOrNull { it.id == targetId } else null
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -636,6 +686,58 @@ fun DriverGuideSheet(
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
             )
+
+            if (topicRelevance != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(OrangeLight)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = topicRelevance,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = OrangeAccent
+                    )
+                }
+            }
+
+            if (linkedChecklistItem != null && onOpenChecklistItem != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BackgroundLight)
+                        .clickable { onOpenChecklistItem(linkedChecklistItem.id) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Связано с чек-листом",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextSecondary
+                        )
+                        Text(
+                            text = linkedChecklistItem.title,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = NavyPrimary
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.NorthEast,
+                        contentDescription = null,
+                        tint = NavyPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
 
             if (topic.warning != null) {
                 Spacer(modifier = Modifier.height(10.dp))
