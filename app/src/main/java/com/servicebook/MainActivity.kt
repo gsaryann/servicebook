@@ -127,7 +127,7 @@ fun ServiceBookApp(
             .edit().putBoolean("notifications_requested", true).apply()
         requestInitialLocationPermission(
             context = context,
-            locationPermissionLauncher = locationPermissionLauncher
+            launcher = locationPermissionLauncher
         )
     }
 
