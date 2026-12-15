@@ -59,8 +59,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.servicebook.data.ServiceBookRepository
+import com.servicebook.data.weather.Condition
 import com.servicebook.data.weather.Weather
 import com.servicebook.ui.care.GUIDE_TO_CHECKLIST_ITEM
+import com.servicebook.ui.care.WeatherAtmosphereBackdrop
 import com.servicebook.ui.care.relevanceLabel
 import com.servicebook.ui.components.SecondaryButton
 import com.servicebook.ui.theme.BackgroundLight
@@ -148,6 +150,38 @@ fun seasonCycleId(date: LocalDate = LocalDate.now()): String = when (date.monthV
     else -> "autumn-${date.year}"
 }
 
+/**
+ * Adjusts the calendar season to the actual local climate when live weather is available
+ * (e.g., Lagos at +30 C in December -> SUMMER; freezing snow in November -> WINTER).
+ * Falls back to the calendar season when weather is unavailable.
+ */
+fun effectiveSeason(
+    date: LocalDate = LocalDate.now(),
+    weather: Weather? = null
+): AppSeason {
+    val calendar = currentSeasonForMonth(date.monthValue)
+    if (weather == null) return calendar
+    val temp = weather.tempC
+    val isSnow = weather.condition == Condition.SNOW || weather.condition == Condition.SLEET
+    return when (calendar) {
+        AppSeason.WINTER -> when {
+            temp >= 20.0 -> AppSeason.SUMMER
+            temp >= 15.0 -> AppSeason.SPRING
+            else -> AppSeason.WINTER
+        }
+        AppSeason.SPRING, AppSeason.AUTUMN -> when {
+            temp <= -5.0 || (temp <= 0.0 && isSnow) -> AppSeason.WINTER
+            temp >= 25.0 -> AppSeason.SUMMER
+            else -> calendar
+        }
+        AppSeason.SUMMER -> when {
+            temp <= 0.0 -> AppSeason.WINTER
+            temp <= 5.0 -> AppSeason.AUTUMN
+            else -> AppSeason.SUMMER
+        }
+    }
+}
+
 data class SeasonalCheckItem(val id: String, val title: String, val detail: String)
 
 fun seasonalChecklistFor(season: AppSeason): List<SeasonalCheckItem> = when (season) {
@@ -183,6 +217,7 @@ fun seasonalChecklistFor(season: AppSeason): List<SeasonalCheckItem> = when (sea
 fun LiveSeasonMileageCard(
     mileage: Int,
     season: AppSeason = currentSeasonForMonth(),
+    weather: Weather? = null,
     onUpdateMileageClick: () -> Unit,
     onSeasonChecklistClick: () -> Unit
 ) {
@@ -210,12 +245,26 @@ fun LiveSeasonMileageCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(season.gradientStart, season.gradientMid, season.gradientEnd)
-                    )
+                .then(
+                    if (weather == null) {
+                        Modifier.background(
+                            Brush.linearGradient(
+                                colors = listOf(season.gradientStart, season.gradientMid, season.gradientEnd)
+                            )
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
         ) {
+            if (weather != null) {
+                WeatherAtmosphereBackdrop(
+                    condition = weather.condition,
+                    isDay = weather.isDay,
+                    windKph = weather.windKph,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
             // Subtle native Canvas seasonal atmosphere (zero external assets, 60fps)
             Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
@@ -285,6 +334,7 @@ fun LiveSeasonMileageCard(
                         )
                     }
                 }
+            }
             }
 
             Column(modifier = Modifier.padding(22.dp)) {
@@ -622,8 +672,8 @@ fun DriverGuideSheet(
     }
     val topic = DRIVER_GUIDE_TOPICS.firstOrNull { it.id == selectedTopicId } ?: DRIVER_GUIDE_TOPICS.first()
     val topicRelevance = relevanceLabel(topic.id, weather)
-    val currentSeasonItems = remember {
-        seasonalChecklistFor(currentSeasonForMonth(ServiceBookRepository.clock().monthValue))
+    val currentSeasonItems = remember(weather) {
+        seasonalChecklistFor(effectiveSeason(ServiceBookRepository.clock(), weather))
     }
     val linkedChecklistItem = remember(topic.id, currentSeasonItems) {
         val targetId = GUIDE_TO_CHECKLIST_ITEM[topic.id]

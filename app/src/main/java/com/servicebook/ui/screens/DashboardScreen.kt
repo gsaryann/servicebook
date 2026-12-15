@@ -301,10 +301,10 @@ fun DashboardScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     var showDriverGuideSheet by remember { mutableStateOf(false) }
     val today = remember { ServiceBookRepository.clock() }
-    val currentSeason = remember(today) { currentSeasonForMonth(today.monthValue) }
+    val currentWeather = weatherLoadResult.weatherOrNull()
+    val currentSeason = remember(today, currentWeather) { effectiveSeason(today, currentWeather) }
     val seasonItems = remember(currentSeason) { seasonalChecklistFor(currentSeason) }
     val seasonDoneCount = seasonItems.count { it.id in checkedChecklistIds }
-    val currentWeather = weatherLoadResult.weatherOrNull()
     val topCareAdvice = remember(currentSeason, currentWeather, checkedChecklistIds, today) {
         buildAdvice(currentSeason, currentWeather, checkedChecklistIds, today).firstOrNull()
     }
@@ -448,6 +448,7 @@ fun DashboardScreen(
             LiveSeasonMileageCard(
                 mileage = car.mileage,
                 season = currentSeason,
+                weather = currentWeather,
                 onUpdateMileageClick = {
                     inputMileage = car.mileage.toString()
                     mileageError = false

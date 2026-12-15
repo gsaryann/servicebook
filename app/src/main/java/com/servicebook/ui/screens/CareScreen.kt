@@ -100,11 +100,10 @@ fun CareScreen(
     val checkedIds by ServiceBookRepository.checkedChecklistIds.collectAsState()
 
     val today = remember { ServiceBookRepository.clock() }
-    val season = remember(today) { currentSeasonForMonth(today.monthValue) }
+    val weather = loadResult.weatherOrNull()
+    val season = remember(today, weather) { effectiveSeason(today, weather) }
     val checklist = remember(season) { seasonalChecklistFor(season) }
     val doneCount = checklist.count { it.id in checkedIds }
-
-    val weather = loadResult.weatherOrNull()
     val adviceList = remember(season, weather, checkedIds, today) {
         buildAdvice(season, weather, checkedIds, today)
     }
