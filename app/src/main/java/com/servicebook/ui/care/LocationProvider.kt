@@ -12,16 +12,23 @@ import androidx.core.content.ContextCompat
 
 object LocationProvider {
 
-    fun hasCoarsePermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
+    fun hasFinePermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    fun hasCoarsePermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    fun hasAnyPermission(context: Context): Boolean = hasFinePermission(context) || hasCoarsePermission(context)
+
+    fun permissionLabel(context: Context): String = when {
+        hasFinePermission(context) -> "Точная"
+        hasCoarsePermission(context) -> "Приблизительная"
+        else -> "Выключена"
     }
 
     @Suppress("MissingPermission")
     fun lastCoarse(context: Context): Pair<Double, Double>? {
-        if (!hasCoarsePermission(context)) return null
+        if (!hasAnyPermission(context)) return null
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
         val providers = listOf(
             LocationManager.NETWORK_PROVIDER,
