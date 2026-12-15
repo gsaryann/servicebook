@@ -92,7 +92,7 @@ enum class AppSeason(
     WINTER(
         chipLabel = "Чек-лист авто",
         sheetTitle = "Чек-лист по погоде",
-        sheetSubtitle = "Проверьте ключевые узлы для холодной погоды",
+        sheetSubtitle = "Ключевые проверки для холодной погоды",
         gradientStart = Color(0xFF0F223D),
         gradientMid = Color(0xFF16325B),
         gradientEnd = Color(0xFF12233F),
@@ -125,7 +125,7 @@ enum class AppSeason(
     AUTUMN(
         chipLabel = "Чек-лист авто",
         sheetTitle = "Чек-лист по погоде",
-        sheetSubtitle = "Свет, щётки, резина и аккумулятор для переменчивой погоды",
+        sheetSubtitle = "Свет, щётки, резина и аккумулятор в прохладную погоду",
         gradientStart = Color(0xFF122138),
         gradientMid = Color(0xFF242E47),
         gradientEnd = Color(0xFF13243F),
