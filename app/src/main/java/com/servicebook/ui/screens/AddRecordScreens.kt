@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -109,29 +110,42 @@ val defaultTemplates = listOf(
 
 internal fun composeRecordSelection(
     selectedIndices: Set<Int>,
-    customTitle: String
+    customTitle: String,
+    customWorks: List<String> = emptyList()
 ): Pair<String, String> {
     val customIndex = defaultTemplates.lastIndex
     val sorted = selectedIndices.filter { it in defaultTemplates.indices }.sorted()
+    val allCustom = buildList<String> {
+        customWorks.map { it.trim() }.filter { it.isNotEmpty() }.forEach { item ->
+            if (none { it.equals(item, ignoreCase = true) }) add(item)
+        }
+        val pending = customTitle.trim()
+        if (pending.isNotEmpty() && none { it.equals(pending, ignoreCase = true) }) {
+            add(pending)
+        }
+    }
     if (sorted.isEmpty()) {
         return defaultTemplates.first().category to defaultTemplates.first().title
     }
-    if (sorted.size == 1) {
-        val idx = sorted.first()
-        val chosen = defaultTemplates[idx]
-        val finalTitle = if (idx == customIndex && customTitle.isNotBlank()) customTitle.trim() else chosen.title
-        return chosen.category to finalTitle
+    val names = buildList {
+        sorted.forEach { idx ->
+            if (idx == customIndex) {
+                addAll(allCustom)
+            } else {
+                add(defaultTemplates[idx].title)
+            }
+        }
     }
-    val names = sorted.mapNotNull { idx ->
-        if (idx == customIndex) customTitle.trim().takeIf { it.isNotEmpty() }
-        else defaultTemplates[idx].title
+    if (names.isEmpty()) {
+        val chosen = defaultTemplates[sorted.first()]
+        return chosen.category to chosen.title
     }
-    val combinedTitle = if (names.size <= 1) {
-        names.firstOrNull() ?: defaultTemplates.first().title
-    } else {
-        "Комплексное ТО: ${names.joinToString(", ")}"
+    if (names.size == 1) {
+        val onlyIdx = sorted.first()
+        val cat = if (onlyIdx == customIndex) "Другое" else defaultTemplates[onlyIdx].category
+        return cat to names.first()
     }
-    return "ТО" to combinedTitle
+    return "ТО" to "Комплексное ТО: ${names.joinToString(", ")}"
 }
 
 @Composable
@@ -171,6 +185,8 @@ fun AddRecordStep1Screen(
     val customIndex = defaultTemplates.lastIndex
     var selectedIndices by remember { mutableStateOf(setOf(0)) }
     var customTitle by remember { mutableStateOf("") }
+    var customWorks by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedQuickTags by remember { mutableStateOf<Set<String>>(emptySet()) }
     var touchedCustomTitle by remember { mutableStateOf(false) }
 
     Column(
@@ -298,20 +314,6 @@ fun AddRecordStep1Screen(
             }
 
             if (customIndex in selectedIndices) {
-                Spacer(modifier = Modifier.height(8.dp))
-                CustomInputField(
-                    label = "Название работы *",
-                    value = customTitle,
-                    maxLength = 60,
-                    placeholder = "Например: Замена свечей зажигания",
-                    isError = touchedCustomTitle && !ValidationUtils.isMeaningfulText(customTitle),
-                    errorMessage = "Укажите название работы",
-                    onValueChange = {
-                        customTitle = it
-                        touchedCustomTitle = true
-                    }
-                )
-                Spacer(modifier = Modifier.height(10.dp))
                 val quickTags = listOf(
                     "Свечи зажигания",
                     "Аккумулятор",
@@ -319,6 +321,98 @@ fun AddRecordStep1Screen(
                     "Диагностика",
                     "Развал-схождение"
                 )
+                val addPendingCustomWork: () -> Unit = {
+                    val trimmed = customTitle.trim()
+                    if (ValidationUtils.isMeaningfulText(trimmed)) {
+                        if (customWorks.none { it.equals(trimmed, ignoreCase = true) } &&
+                            selectedQuickTags.none { it.equals(trimmed, ignoreCase = true) }
+                        ) {
+                            customWorks = customWorks + trimmed
+                        }
+                        customTitle = ""
+                        touchedCustomTitle = false
+                    } else {
+                        touchedCustomTitle = true
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        CustomInputField(
+                            label = "Своя работа",
+                            value = customTitle,
+                            maxLength = 60,
+                            placeholder = "Например: Лампа ближнего света",
+                            isError = touchedCustomTitle &&
+                                customWorks.isEmpty() &&
+                                selectedQuickTags.isEmpty() &&
+                                !ValidationUtils.isMeaningfulText(customTitle),
+                            errorMessage = "Укажите работу или выберите тег ниже",
+                            onValueChange = {
+                                customTitle = it
+                                touchedCustomTitle = true
+                            }
+                        )
+                    }
+                    val canAddChip = ValidationUtils.isMeaningfulText(customTitle)
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (canAddChip) NavyPrimary else NavyPrimary.copy(alpha = 0.35f))
+                            .clickable(enabled = canAddChip) { addPendingCustomWork() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Добавить работу",
+                            tint = SurfaceWhite,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                if (customWorks.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        customWorks.forEach { work ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(NavyPrimary)
+                                    .clickable { customWorks = customWorks.filterNot { it == work } }
+                                    .padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = work,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SurfaceWhite
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Убрать",
+                                    tint = Color(0xFFCBD5E1),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -326,7 +420,7 @@ fun AddRecordStep1Screen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     quickTags.forEach { tag ->
-                        val isTagSelected = customTitle.equals(tag, ignoreCase = true)
+                        val isTagSelected = tag in selectedQuickTags
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(20.dp))
@@ -336,13 +430,19 @@ fun AddRecordStep1Screen(
                                     color = if (isTagSelected) OrangeAccent else Color(0xFFE0E4EA),
                                     shape = RoundedCornerShape(20.dp)
                                 )
-                                .clickable { customTitle = tag }
+                                .clickable {
+                                    selectedQuickTags = if (isTagSelected) {
+                                        selectedQuickTags - tag
+                                    } else {
+                                        selectedQuickTags + tag
+                                    }
+                                }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                text = tag,
+                                text = if (isTagSelected) "✓ $tag" else tag,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = if (isTagSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = if (isTagSelected) Color.White else TextPrimary
                             )
                         }
@@ -353,14 +453,26 @@ fun AddRecordStep1Screen(
         }
 
         Box(modifier = Modifier.padding(horizontal = 24.dp)) {
-            val isCustomValid = customIndex !in selectedIndices || ValidationUtils.isMeaningfulText(customTitle)
+            val allCustomWorks = remember(customWorks, selectedQuickTags) {
+                selectedQuickTags.toList() + customWorks
+            }
+            val hasAnyCustom = allCustomWorks.isNotEmpty() || ValidationUtils.isMeaningfulText(customTitle)
+            val isCustomValid = customIndex !in selectedIndices || hasAnyCustom
+            val totalCount = (selectedIndices - customIndex).size +
+                if (customIndex in selectedIndices) {
+                    allCustomWorks.size + if (ValidationUtils.isMeaningfulText(customTitle)) 1 else 0
+                } else 0
             val canProceed = selectedIndices.isNotEmpty() && isCustomValid
-            val nextLabel = if (selectedIndices.size > 1) "Далее · выбрано ${selectedIndices.size}" else "Далее"
+            val nextLabel = if (totalCount > 1) "Далее · выбрано $totalCount" else "Далее"
             PrimaryButton(
                 text = nextLabel,
                 enabled = canProceed,
                 onClick = {
-                    val (finalCategory, finalTitle) = composeRecordSelection(selectedIndices, customTitle)
+                    val (finalCategory, finalTitle) = composeRecordSelection(
+                        selectedIndices = selectedIndices,
+                        customTitle = customTitle,
+                        customWorks = allCustomWorks
+                    )
                     onNext(finalCategory, finalTitle)
                 }
             )

@@ -111,4 +111,15 @@ class ComplexServiceRecordTest {
         assertEquals(1, ServiceBookRepository.documents.value.size)
         assertEquals(ServiceBookRepository.documents.value.first().id, updatedRecord.receiptDocId)
     }
+
+    @Test
+    fun multipleCustomWorksCombineIntoComplexTo() {
+        val (cat, title) = composeRecordSelection(
+            selectedIndices = setOf(5),
+            customTitle = "Лампа фары",
+            customWorks = listOf("Свечи зажигания", "Диагностика")
+        )
+        assertEquals("ТО", cat)
+        assertEquals("Комплексное ТО: Свечи зажигания, Диагностика, Лампа фары", title)
+    }
 }
