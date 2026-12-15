@@ -722,7 +722,7 @@ fun DashboardScreen(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "${seasonTileName(currentSeason)} · чек-лист",
+                        text = "Чек-лист авто",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary,

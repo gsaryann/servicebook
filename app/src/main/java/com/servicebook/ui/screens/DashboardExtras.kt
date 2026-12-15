@@ -90,9 +90,9 @@ enum class AppSeason(
     val chipText: Color
 ) {
     WINTER(
-        chipLabel = "❄ Зима · чек-лист",
-        sheetTitle = "Зима · чек-лист подготовки",
-        sheetSubtitle = "Проверьте ключевые узлы до сильных морозов",
+        chipLabel = "Чек-лист авто",
+        sheetTitle = "Чек-лист по погоде",
+        sheetSubtitle = "Проверьте ключевые узлы для холодной погоды",
         gradientStart = Color(0xFF0F223D),
         gradientMid = Color(0xFF16325B),
         gradientEnd = Color(0xFF12233F),
@@ -101,9 +101,9 @@ enum class AppSeason(
         chipText = Color(0xFFBAE6FD)
     ),
     SPRING(
-        chipLabel = "Весна · чек-лист",
-        sheetTitle = "Весна · проверка после зимы",
-        sheetSubtitle = "Что стоит проверить после реагентов и перепадов температур",
+        chipLabel = "Чек-лист авто",
+        sheetTitle = "Чек-лист по погоде",
+        sheetSubtitle = "Что стоит проверить в мягкую погоду",
         gradientStart = Color(0xFF102540),
         gradientMid = Color(0xFF153A52),
         gradientEnd = Color(0xFF13243F),
@@ -112,8 +112,8 @@ enum class AppSeason(
         chipText = Color(0xFFA7F3D0)
     ),
     SUMMER(
-        chipLabel = "Лето · чек-лист",
-        sheetTitle = "Лето · подготовка к жаре и трассе",
+        chipLabel = "Чек-лист авто",
+        sheetTitle = "Чек-лист по погоде",
         sheetSubtitle = "Охлаждение, кондиционер и давление в шинах",
         gradientStart = Color(0xFF13243F),
         gradientMid = Color(0xFF1B3459),
@@ -123,9 +123,9 @@ enum class AppSeason(
         chipText = Color(0xFFFDE68A)
     ),
     AUTUMN(
-        chipLabel = "Осень · чек-лист",
-        sheetTitle = "Осень · подготовка к дождям и холодам",
-        sheetSubtitle = "Свет, щётки, резина и аккумулятор до первых заморозков",
+        chipLabel = "Чек-лист авто",
+        sheetTitle = "Чек-лист по погоде",
+        sheetSubtitle = "Свет, щётки, резина и аккумулятор для переменчивой погоды",
         gradientStart = Color(0xFF122138),
         gradientMid = Color(0xFF242E47),
         gradientEnd = Color(0xFF13243F),

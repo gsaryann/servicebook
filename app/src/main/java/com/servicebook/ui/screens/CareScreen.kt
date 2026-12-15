@@ -498,10 +498,10 @@ fun CareScreen(
                 }
             }
 
-            // 4. Season checklist button
+            // 4. Checklist button (neutral wording without calendar season label)
             Spacer(modifier = Modifier.height(6.dp))
             PrimaryButton(
-                text = "${seasonAdjectiveRu(season)} чек-лист · $doneCount из ${checklist.size}",
+                text = "Чек-лист авто · $doneCount из ${checklist.size}",
                 onClick = { showChecklistSheet = true }
             )
 
