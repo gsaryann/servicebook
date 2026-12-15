@@ -496,7 +496,7 @@ fun SeasonalChecklistSheet(
     }
 }
 
-private data class GuideTopic(
+internal data class GuideTopic(
     val id: String,
     val chipLabel: String,
     val title: String,
@@ -504,7 +504,7 @@ private data class GuideTopic(
     val steps: List<String>
 )
 
-private val DRIVER_GUIDE_TOPICS = listOf(
+internal val DRIVER_GUIDE_TOPICS = listOf(
     GuideTopic(
         id = "jumpstart",
         chipLabel = "Прикурить авто",
