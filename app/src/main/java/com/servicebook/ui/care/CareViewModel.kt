@@ -28,7 +28,8 @@ class WeatherLoader(
     private val fetch: (WeatherQuery) -> Weather,
     private val coarseLocation: () -> Pair<Double, Double>?,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val cityGeocoder: CityGeocoder = CityGeocoder { _, _ -> null }
 ) {
 
     fun savedWeather(): Weather? = store.loadWeather()
@@ -47,7 +48,21 @@ class WeatherLoader(
             return@withContext if (saved != null) LoadResult.Stale(saved) else LoadResult.NoLocation
         }
 
-        fetchAndSave(WeatherQuery.Coords.rounded(coords.first, coords.second))
+        val result = fetchAndSave(WeatherQuery.Coords.rounded(coords.first, coords.second))
+        if (result is LoadResult.Fresh) {
+            val cityName = resolveCityName(
+                geocoder = cityGeocoder,
+                latitude = coords.first,
+                longitude = coords.second,
+                fallback = result.weather.place
+            )
+            if (cityName != result.weather.place) {
+                val weatherWithCity = result.weather.copy(place = cityName)
+                store.saveWeather(weatherWithCity)
+                return@withContext LoadResult.Fresh(weatherWithCity)
+            }
+        }
+        result
     }
 
     suspend fun chooseCity(name: String): LoadResult = withContext(dispatcher) {
@@ -114,7 +129,8 @@ object CareWeatherHolder {
         loader = WeatherLoader(
             store = store,
             fetch = { query -> WeatherApiClient.fetch(BuildConfig.AUTH_API_BASE_URL, query) },
-            coarseLocation = { LocationProvider.lastCoarse(appCtx) }
+            coarseLocation = { LocationProvider.lastCoarse(appCtx) },
+            cityGeocoder = AndroidCityGeocoder(appCtx)
         )
         _placeMode.value = store.placeMode
         _manualCity.value = store.manualCity

@@ -789,7 +789,7 @@ private fun requestInitialLocationPermission(
     launcher: androidx.activity.compose.ManagedActivityResultLauncher<Array<String>, Map<String, Boolean>>
 ) {
     CareWeatherHolder.ensureInitialized(context)
-    if (LocationProvider.hasCoarsePermission(context)) {
+    if (LocationProvider.hasAnyPermission(context)) {
         CareWeatherHolder.markLocationPrompted(context)
         return
     }

@@ -125,27 +125,36 @@ fun CareScreen(
     var showPlaceSheet by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
         CareWeatherHolder.markLocationPrompted(context)
+        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
             scope.launch { CareWeatherHolder.chooseAuto(context) }
         }
     }
 
     fun requestLocationOrOpenSettings() {
-        if (LocationProvider.hasCoarsePermission(context)) {
+        if (LocationProvider.hasAnyPermission(context)) {
             scope.launch { CareWeatherHolder.chooseAuto(context) }
             return
         }
         val activity = context as? Activity
         val alreadyPrompted = CareWeatherHolder.hasPromptedLocationOnce(context)
-        val shouldShowRationale = activity != null &&
-            ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val shouldShowRationale = activity != null && (
+            ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION) ||
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
         if (alreadyPrompted && !shouldShowRationale) {
             LocationProvider.openAppSettings(context)
         } else {
-            permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
         }
     }
 

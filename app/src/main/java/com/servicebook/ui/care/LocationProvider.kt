@@ -44,7 +44,8 @@ object LocationProvider {
                     best = loc
                 }
             } catch (_: SecurityException) {
-                return null
+                // This provider requires a permission not currently granted (e.g. GPS_PROVIDER with coarse-only).
+                continue
             } catch (_: Exception) {
                 // Provider unavailable on this device
             }
