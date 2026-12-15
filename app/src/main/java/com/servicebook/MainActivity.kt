@@ -111,10 +111,12 @@ fun ServiceBookApp(
 
     // Request notifications first, then location, without coupling the two decisions.
     val locationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
         CareWeatherHolder.markLocationPrompted(context)
-        if (granted) {
+        if (permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        ) {
             coroutineScope.launch { CareWeatherHolder.chooseAuto(context) }
         } else {
             coroutineScope.launch { CareWeatherHolder.refresh(context) }
@@ -784,7 +786,7 @@ internal fun performTelegramBackNavigation(
 
 private fun requestInitialLocationPermission(
     context: android.content.Context,
-    launcher: androidx.activity.compose.ManagedActivityResultLauncher<String, Boolean>
+    launcher: androidx.activity.compose.ManagedActivityResultLauncher<Array<String>, Map<String, Boolean>>
 ) {
     CareWeatherHolder.ensureInitialized(context)
     if (LocationProvider.hasCoarsePermission(context)) {
@@ -793,7 +795,7 @@ private fun requestInitialLocationPermission(
     }
     if (!CareWeatherHolder.hasPromptedLocationOnce(context)) {
         CareWeatherHolder.markLocationPrompted(context)
-        launcher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     } else {
         // A previous denial is respected; the user can enable location from Profile.
     }
