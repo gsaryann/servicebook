@@ -142,7 +142,7 @@ fun ProfileScreen(
     }
 
     fun requestLocationAccess() {
-        if (LocationProvider.hasAnyPermission(context)) {
+        if (LocationProvider.hasFinePermission(context)) {
             locationGranted.value = true
             locationPrecision.value = LocationProvider.permissionLabel(context)
             coroutineScope.launch { CareWeatherHolder.chooseAuto(context) }
