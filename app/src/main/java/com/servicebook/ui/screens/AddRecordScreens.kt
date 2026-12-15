@@ -2,6 +2,7 @@ package com.servicebook.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Opacity
@@ -73,8 +76,10 @@ import com.servicebook.ui.components.TopBarHeader
 import com.servicebook.ui.theme.BackgroundLight
 import com.servicebook.ui.theme.GreenLight
 import com.servicebook.ui.theme.GreenSuccess
+import com.servicebook.ui.theme.NavyPrimary
 import com.servicebook.ui.theme.OrangeAccent
 import com.servicebook.ui.theme.OrangeLight
+import com.servicebook.ui.theme.RedDanger
 import com.servicebook.ui.theme.SurfaceWhite
 import com.servicebook.ui.theme.TextPrimary
 import com.servicebook.ui.theme.TextSecondary
@@ -409,15 +414,35 @@ internal fun placeholdersForCategory(category: String): CategoryPlaceholders {
     }
 }
 
+private fun pluralizeReminderWord(count: Int): String {
+    val mod100 = count % 100
+    val mod10 = count % 10
+    return when {
+        mod100 in 11..19 -> "напоминаний"
+        mod10 == 1 -> "напоминание"
+        mod10 in 2..4 -> "напоминания"
+        else -> "напоминаний"
+    }
+}
+
 @Composable
 fun AddRecordStep2Screen(
     category: String,
     title: String,
-    onNext: (date: String, mileage: Int, price: Int, note: String) -> Unit,
+    onNext: (
+        date: String,
+        mileage: Int,
+        price: Int,
+        note: String,
+        finalCategory: String,
+        finalTitle: String,
+        extraReminderIds: Set<String>
+    ) -> Unit,
     onBack: () -> Unit,
     onCancel: () -> Unit
 ) {
     val car by ServiceBookRepository.car.collectAsState()
+    val reminders by ServiceBookRepository.reminders.collectAsState()
     val todayFormatted = remember {
         LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
     }
@@ -427,6 +452,32 @@ fun AddRecordStep2Screen(
     var priceText by remember { mutableStateOf("") }
     var touchedPrice by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    var extraAccordionExpanded by remember { mutableStateOf(false) }
+    var selectedExtraReminderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val extraDueReminders = remember(reminders, title, category) {
+        reminders.filter { rem ->
+            val daysUntil = ValidationUtils.daysUntilDate(rem.targetDate)
+            val isDueOrSoon = rem.isOverdue || rem.remainingKm <= 1000 || (daysUntil != null && daysUntil <= 14L)
+            isDueOrSoon && !ServiceBookRepository.reminderMatchesRecord(rem.title, title, category)
+        }.sortedWith(
+            compareByDescending<com.servicebook.model.MaintenanceReminder> { it.isOverdue || it.remainingKm <= 0 }
+                .thenBy { it.remainingKm }
+        )
+    }
+    val selectedExtraReminders = remember(extraDueReminders, selectedExtraReminderIds) {
+        extraDueReminders.filter { it.id in selectedExtraReminderIds }
+    }
+    val displayTitle = remember(title, selectedExtraReminders) {
+        if (selectedExtraReminders.isEmpty()) {
+            title
+        } else {
+            val extraNames = selectedExtraReminders.joinToString(", ") { it.title }
+            if (title.startsWith("Комплексное ТО:")) "$title, $extraNames"
+            else "Комплексное ТО: $title, $extraNames"
+        }
+    }
+    val finalCategory = if (selectedExtraReminders.isNotEmpty()) "ТО" else category
 
     val minYear = car.year.takeIf { it >= ValidationUtils.MIN_CAR_YEAR } ?: ValidationUtils.MIN_CAR_YEAR
     val isDateValid = ValidationUtils.isValidPastOrTodayDate(date, minYear = minYear)
@@ -468,7 +519,7 @@ fun AddRecordStep2Screen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = title,
+                text = displayTitle,
                 fontSize = 15.sp,
                 color = TextSecondary
             )
@@ -526,13 +577,142 @@ fun AddRecordStep2Screen(
                 onValueChange = { note = it }
             )
 
-            Spacer(modifier = Modifier.height(36.dp))
+            if (extraDueReminders.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { extraAccordionExpanded = !extraAccordionExpanded }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ещё ${extraDueReminders.size} ${pluralizeReminderWord(extraDueReminders.size)} к этому пробегу",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (selectedExtraReminders.isEmpty()) {
+                                        "Нажмите, чтобы добавить к визиту"
+                                    } else {
+                                        "Добавлено: ${selectedExtraReminders.joinToString(", ") { it.title }}"
+                                    },
+                                    fontSize = 12.sp,
+                                    color = if (selectedExtraReminders.isEmpty()) TextSecondary else OrangeAccent,
+                                    fontWeight = if (selectedExtraReminders.isEmpty()) FontWeight.Normal else FontWeight.Medium
+                                )
+                            }
+                            Icon(
+                                imageVector = if (extraAccordionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = TextSecondary
+                            )
+                        }
+
+                        AnimatedVisibility(visible = extraAccordionExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                extraDueReminders.forEach { rem ->
+                                    val isChecked = rem.id in selectedExtraReminderIds
+                                    val isOverdue = rem.isOverdue || rem.remainingKm <= 0
+                                    val metaText = when {
+                                        rem.remainingKm < 0 -> "просрочено на ${formatMileage(-rem.remainingKm)} км"
+                                        rem.overdueDays > 0 -> "просрочено на ${rem.overdueDays} дн."
+                                        rem.remainingKm == 0 -> "пора на обслуживание"
+                                        else -> "через ${formatMileage(rem.remainingKm)} км"
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(BackgroundLight)
+                                            .clickable {
+                                                selectedExtraReminderIds = if (isChecked) {
+                                                    selectedExtraReminderIds - rem.id
+                                                } else {
+                                                    selectedExtraReminderIds + rem.id
+                                                }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isChecked) NavyPrimary else SurfaceWhite)
+                                                .border(
+                                                    width = 1.5.dp,
+                                                    color = if (isChecked) NavyPrimary else Color(0xFFCBD5E1),
+                                                    shape = CircleShape
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isChecked) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = SurfaceWhite,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = rem.title,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TextPrimary
+                                            )
+                                            Text(
+                                                text = metaText,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isOverdue) RedDanger else OrangeAccent
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
 
             PrimaryButton(
-                text = "Далее — добавить чек",
+                text = if (selectedExtraReminders.isEmpty()) {
+                    "Далее — добавить чек"
+                } else {
+                    "Далее · выбрано ${1 + selectedExtraReminders.size}"
+                },
                 enabled = isFormValid,
                 onClick = {
-                    onNext(date, mileageInt, priceInt, note)
+                    onNext(
+                        date,
+                        mileageInt,
+                        priceInt,
+                        note,
+                        finalCategory,
+                        displayTitle,
+                        selectedExtraReminderIds
+                    )
                 }
             )
         }
@@ -548,6 +728,7 @@ fun AddRecordStep3Screen(
     mileage: Int,
     price: Int,
     note: String,
+    extraReminderIds: Set<String> = emptySet(),
     onSaved: () -> Unit,
     onBack: () -> Unit,
     onCancel: () -> Unit
@@ -742,7 +923,7 @@ fun AddRecordStep3Screen(
                         receiptDrawableName = chosenDrawableName,
                         receiptFilePath = photoFilePath
                     )
-                    ServiceBookRepository.addRecord(record)
+                    ServiceBookRepository.addRecord(record, extraReminderIds)
                     onSaved()
                 }
             )
@@ -766,7 +947,7 @@ fun AddRecordStep3Screen(
                                 receiptFileName = "",
                                 receiptDrawableName = ""
                             )
-                            ServiceBookRepository.addRecord(record)
+                            ServiceBookRepository.addRecord(record, extraReminderIds)
                             onSaved()
                         }
                         .padding(8.dp),

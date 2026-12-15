@@ -1041,7 +1041,7 @@ object ServiceBookRepository {
         }
     }
 
-    fun addRecord(record: ServiceRecord) {
+    fun addRecord(record: ServiceRecord, extraReminderIds: Set<String> = emptySet()) {
         val activeId = _activeCarId.value
         val hasReceipt = record.receiptFileName.isNotBlank() || !record.receiptFilePath.isNullOrBlank()
         var docId = record.receiptDocId
@@ -1070,7 +1070,7 @@ object ServiceBookRepository {
             }
             recalcRemindersForCar(activeId, scopedRecord.mileage)
         }
-        advanceMatchingRemindersOnRecord(activeId, scopedRecord, updatedCarMileage)
+        advanceMatchingRemindersOnRecord(activeId, scopedRecord, updatedCarMileage, extraReminderIds)
         syncActiveCarFlows()
         saveCurrentAccount()
     }
@@ -1100,11 +1100,16 @@ object ServiceBookRepository {
         return false
     }
 
-    private fun advanceMatchingRemindersOnRecord(carId: String, record: ServiceRecord, currentCarMileage: Int) {
+    private fun advanceMatchingRemindersOnRecord(
+        carId: String,
+        record: ServiceRecord,
+        currentCarMileage: Int,
+        extraReminderIds: Set<String> = emptySet()
+    ) {
         val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
         val resetIds = mutableListOf<String>()
         allReminders = allReminders.map { rem ->
-            if (rem.carId == carId && reminderMatchesRecord(rem.title, record.title, record.category)) {
+            if (rem.carId == carId && (rem.id in extraReminderIds || reminderMatchesRecord(rem.title, record.title, record.category))) {
                 val stepKm = rem.intervalKm.coerceAtLeast(1)
                 val stepMonths = rem.intervalMonths.coerceAtLeast(1).toLong()
                 val newTarget = record.mileage + stepKm

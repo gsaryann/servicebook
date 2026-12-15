@@ -61,4 +61,28 @@ class ComplexServiceRecordTest {
         assertEquals(120000, brakes.targetMileage)
         assertFalse(oil.isOverdue)
     }
+
+    @Test
+    fun extraReminderIdsShiftCustomUnmatchedReminders() {
+        ServiceBookRepository.addReminder("Замена масла", intervalKm = 10000, intervalMonths = 12)
+        ServiceBookRepository.addReminder("Проверка развала-схождения", intervalKm = 15000, intervalMonths = 12)
+        ServiceBookRepository.updateMileage(106000)
+
+        val customRem = ServiceBookRepository.reminders.value.first { it.title.contains("развал", ignoreCase = true) }
+        ServiceBookRepository.addRecord(
+            record = com.servicebook.model.ServiceRecord(
+                title = "Комплексное ТО: Замена масла, Проверка развала-схождения",
+                category = "ТО",
+                date = "15.12.2026",
+                mileage = 106000,
+                price = 7500,
+                note = ""
+            ),
+            extraReminderIds = setOf(customRem.id)
+        )
+
+        val updatedCustom = ServiceBookRepository.reminders.value.first { it.id == customRem.id }
+        assertEquals(121000, updatedCustom.targetMileage)
+        assertFalse(updatedCustom.isOverdue)
+    }
 }

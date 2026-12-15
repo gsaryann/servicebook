@@ -159,6 +159,7 @@ fun ServiceBookApp(
     var tempMileage by rememberSaveable { mutableIntStateOf(0) }
     var tempPrice by rememberSaveable { mutableIntStateOf(0) }
     var tempNote by rememberSaveable { mutableStateOf("") }
+    var tempExtraReminderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var historyDeletedToast by remember { mutableStateOf<String?>(null) }
     val initialState = remember {
         resolveInitialAuthState(
@@ -594,11 +595,14 @@ fun ServiceBookApp(
             AddRecordStep2Screen(
                 category = cat,
                 title = tit,
-                onNext = { d, m, p, n ->
+                onNext = { d, m, p, n, finalCat, finalTit, extraIds ->
                     tempDate = d
                     tempMileage = m
                     tempPrice = p
                     tempNote = n
+                    tempCategory = finalCat
+                    tempTitle = finalTit
+                    tempExtraReminderIds = extraIds
                     navController.navigate(Screen.AddRecordStep3.route)
                 },
                 onBack = { navController.popBackStack() },
@@ -614,7 +618,9 @@ fun ServiceBookApp(
                 mileage = tempMileage,
                 price = tempPrice,
                 note = tempNote,
+                extraReminderIds = tempExtraReminderIds,
                 onSaved = {
+                    tempExtraReminderIds = emptySet()
                     navController.navigate(Screen.RecordSuccess.route)
                 },
                 onBack = { navController.popBackStack() },
