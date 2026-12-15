@@ -45,6 +45,7 @@ import com.servicebook.ui.screens.AddCarScreen
 import com.servicebook.ui.screens.AddRecordStep1Screen
 import com.servicebook.ui.screens.AddRecordStep2Screen
 import com.servicebook.ui.screens.AddRecordStep3Screen
+import com.servicebook.ui.screens.CareScreen
 import com.servicebook.ui.screens.CheckDataScreen
 import com.servicebook.ui.screens.DashboardScreen
 import com.servicebook.ui.screens.DocumentViewerScreen
@@ -489,7 +490,8 @@ fun ServiceBookApp(
                             onRecordDetailsClick = { recordId ->
                                 navController.navigate(Screen.RecordDetails.createRoute(recordId))
                             },
-                            onAddNewCarClick = { navController.navigate(Screen.AddNewCar.route) }
+                            onAddNewCarClick = { navController.navigate(Screen.AddNewCar.route) },
+                            onCareClick = { navController.navigate(Screen.Care.route) }
                         )
                         BottomTab.HISTORY -> HistoryScreen(
                             onRecordClick = { recordId ->
@@ -646,6 +648,12 @@ fun ServiceBookApp(
         }
 
         // 6. Reminders Flow (Page 25, 26)
+        composable(Screen.Care.route) {
+            CareScreen(
+                onBack = { navController.popBackStack() }
+            )
+        }
+
         composable(Screen.Reminders.route) {
             RemindersScreen(
                 onConfigureReminder = { reminderId ->
