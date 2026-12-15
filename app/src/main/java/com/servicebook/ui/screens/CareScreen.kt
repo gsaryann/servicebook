@@ -60,6 +60,7 @@ import com.servicebook.ui.care.CareWeatherHolder
 import com.servicebook.ui.care.LocationProvider
 import com.servicebook.ui.care.PlaceSheet
 import com.servicebook.ui.care.WEATHER_CREDIT
+import com.servicebook.ui.care.WeatherAtmosphereBackdrop
 import com.servicebook.ui.care.buildAdvice
 import com.servicebook.ui.care.careUiState
 import com.servicebook.ui.care.forecastTomorrowAdvice
@@ -184,13 +185,20 @@ fun CareScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             // 1. Weather Card or Unavailable Block
-            if (uiState.weatherAvailable) {
+            if (uiState.weatherAvailable && weather != null) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = NavyCard)
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
                 ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        WeatherAtmosphereBackdrop(
+                            condition = weather.condition,
+                            isDay = weather.isDay,
+                            windKph = weather.windKph,
+                            modifier = Modifier.matchParentSize()
+                        )
+                        Column(modifier = Modifier.padding(20.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -286,6 +294,7 @@ fun CareScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
             } else {

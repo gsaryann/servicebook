@@ -36,7 +36,8 @@ data class Weather(
     val condition: Condition,
     val precipMm: Double,
     val windKph: Double,
-    val days: List<DayForecast>
+    val days: List<DayForecast>,
+    val isDay: Boolean = true
 )
 
 sealed class WeatherQuery {

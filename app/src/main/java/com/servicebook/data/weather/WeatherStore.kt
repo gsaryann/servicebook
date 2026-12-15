@@ -64,6 +64,7 @@ class WeatherStore(
             put("condition", weather.condition.apiValue)
             put("precipMm", weather.precipMm)
             put("windKph", weather.windKph)
+            put("isDay", weather.isDay)
             val daysArr = JSONArray()
             for (d in weather.days) {
                 daysArr.put(
@@ -122,7 +123,8 @@ class WeatherStore(
                 condition = Condition.fromApi(root.optString("condition", "cloudy")),
                 precipMm = root.optDouble("precipMm", 0.0),
                 windKph = root.optDouble("windKph", 0.0),
-                days = days
+                days = days,
+                isDay = root.optBoolean("isDay", true)
             )
         } catch (_: Exception) {
             null

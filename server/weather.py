@@ -150,6 +150,7 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
             "condition": condition_from_code(code),
             "precip_mm": max(0.0, _to_float(current.get("precip_mm"), 0.0)),
             "wind_kph": max(0.0, _to_float(current.get("wind_kph"), 0.0)),
+            "is_day": bool(_to_int(current.get("is_day"), 1)),
         },
         "days": days_out,
     }

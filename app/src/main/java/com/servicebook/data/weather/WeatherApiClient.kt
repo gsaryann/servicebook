@@ -108,6 +108,7 @@ object WeatherApiClient {
         val condition = Condition.fromApi(cur.optString("condition", "cloudy"))
         val precipMm = cur.optDouble("precip_mm", 0.0)
         val windKph = cur.optDouble("wind_kph", 0.0)
+        val isDay = cur.optBoolean("is_day", true)
 
         val daysList = mutableListOf<DayForecast>()
         val daysArr = json.optJSONArray("days")
@@ -140,7 +141,8 @@ object WeatherApiClient {
             condition = condition,
             precipMm = precipMm,
             windKph = windKph,
-            days = daysList
+            days = daysList,
+            isDay = isDay
         )
     }
 }

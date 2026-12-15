@@ -165,3 +165,16 @@ class WeatherApiTests(unittest.TestCase):
         normalized = weather.normalize(raw)
 
         self.assertEqual(normalized["place"], "Октябрьский")
+
+    def test_normalize_exposes_is_day_flag(self):
+        day_raw = _sample_provider_response()
+        day_raw["current"]["is_day"] = 1
+        self.assertTrue(weather.normalize(day_raw)["current"]["is_day"])
+
+        night_raw = _sample_provider_response()
+        night_raw["current"]["is_day"] = 0
+        self.assertFalse(weather.normalize(night_raw)["current"]["is_day"])
+
+        missing_raw = _sample_provider_response()
+        missing_raw["current"].pop("is_day", None)
+        self.assertTrue(weather.normalize(missing_raw)["current"]["is_day"])
