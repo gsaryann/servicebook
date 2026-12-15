@@ -879,10 +879,22 @@ fun DashboardScreen(
     if (showLocationRationaleDialog) {
         AlertDialog(
             onDismissRequest = { showLocationRationaleDialog = false },
-            title = { Text("Погода для советов по авто") },
+            containerColor = SurfaceWhite,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Погода для советов по авто",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NavyPrimary
+                )
+            },
             text = {
                 Text(
-                    "Чтобы подсказывать актуальные сезонные проверки, приложению нужно примерное местоположение (округляется до ~10 км). Вы также можете выбрать город вручную на экране «Забота об авто»."
+                    text = "Чтобы подсказывать актуальные сезонные проверки, приложению нужно примерное местоположение (округляется до ~10 км). Вы также можете выбрать город вручную на экране «Забота об авто».",
+                    fontSize = 14.sp,
+                    color = TextSecondary,
+                    lineHeight = 20.sp
                 )
             },
             confirmButton = {
@@ -890,14 +902,32 @@ fun DashboardScreen(
                     onClick = {
                         showLocationRationaleDialog = false
                         locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    }
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = OrangeAccent
+                    )
                 ) {
-                    Text("Разрешить")
+                    Text(
+                        text = "Разрешить",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = OrangeAccent
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showLocationRationaleDialog = false }) {
-                    Text("Не сейчас")
+                TextButton(
+                    onClick = { showLocationRationaleDialog = false },
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = TextSecondary
+                    )
+                ) {
+                    Text(
+                        text = "Не сейчас",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary
+                    )
                 }
             }
         )

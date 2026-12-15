@@ -62,6 +62,42 @@ class WeatherLoaderTest {
         assertEquals(37.6, coords.lon, 0.0001)
     }
 
+
+    @Test
+    fun autoModePrefersGeocoderLocalityAndPersistsIt() = runBlocking {
+        val loader = WeatherLoader(
+            store = store,
+            fetch = { sampleWeather("Октябрьский, Республика Башкортостан") },
+            coarseLocation = { 54.48 to 53.47 },
+            cityGeocoder = CityGeocoder { _, _ ->
+                GeocodedPlace(locality = "Октябрьский", subAdminArea = "Октябрьский район")
+            },
+            clock = { nowMs },
+            dispatcher = Dispatchers.Unconfined
+        )
+
+        val result = loader.refresh() as LoadResult.Fresh
+
+        assertEquals("Октябрьский", result.weather.place)
+        assertEquals("Октябрьский", store.loadWeather()?.place)
+    }
+
+    @Test
+    fun autoModeFallsBackToServerPlaceWhenGeocoderIsUnavailable() = runBlocking {
+        val loader = WeatherLoader(
+            store = store,
+            fetch = { sampleWeather("Октябрьский, Республика Башкортостан") },
+            coarseLocation = { 54.48 to 53.47 },
+            cityGeocoder = CityGeocoder { _, _ -> null },
+            clock = { nowMs },
+            dispatcher = Dispatchers.Unconfined
+        )
+
+        val result = loader.refresh() as LoadResult.Fresh
+
+        assertEquals("Октябрьский, Республика Башкортостан", result.weather.place)
+    }
+
     @Test
     fun manualModeUsesCityAndNeverAsksLocation() = runBlocking {
         store.setManualCity("Казань")
