@@ -459,9 +459,9 @@ fun DashboardScreen(
                 }
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Nearest Maintenance Banner with honest service lamp icon
+            // Nearest Maintenance Banner with honest service lamp icon (compact layout)
             if (nearestReminder != null) {
                 val isOverdueBanner = nearestReminder.isOverdue || nearestReminder.remainingKm <= 0
                 val isSoonBanner = !isOverdueBanner && nearestReminder.remainingKm < 1000
@@ -485,155 +485,161 @@ fun DashboardScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onAllRemindersClick() },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = bannerContainer)
                 ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(verticalAlignment = Alignment.Top) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(bannerAccent),
-                                contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(bannerAccent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = lampIcon,
+                                contentDescription = null,
+                                tint = SurfaceWhite,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = lampIcon,
-                                    contentDescription = null,
-                                    tint = SurfaceWhite,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = if (isOverdueBanner) "ПРОСРОЧЕНО ТО" else "БЛИЖАЙШЕЕ ТО",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = bannerAccent,
-                                    letterSpacing = 1.sp
+                                    letterSpacing = 0.8.sp
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = when {
-                                        nearestReminder.remainingKm < 0 ->
-                                            "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
-                                        nearestReminder.overdueDays > 0 ->
-                                            "${nearestReminder.title} · просрочено на ${nearestReminder.overdueDays} дн."
-                                        nearestReminder.remainingKm == 0 ->
-                                            "${nearestReminder.title} · пора на обслуживание"
-                                        else ->
-                                            "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
-                                    },
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = bannerAccent
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = ValidationUtils.formatMaintenanceDueSubtitle(
-                                        targetMileage = nearestReminder.targetMileage,
-                                        targetDate = nearestReminder.targetDate,
-                                        formattedMileage = formatMileage(nearestReminder.targetMileage)
-                                    ),
-                                    fontSize = 13.sp,
-                                    color = TextSecondary
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Все (${reminders.size})",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = bannerAccent
+                                    )
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = null,
+                                        tint = bannerAccent,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
                             }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Все напоминания (${reminders.size})",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = bannerAccent
+                                text = when {
+                                    nearestReminder.remainingKm < 0 ->
+                                        "${nearestReminder.title} · просрочено на ${formatMileage(-nearestReminder.remainingKm)} км"
+                                    nearestReminder.overdueDays > 0 ->
+                                        "${nearestReminder.title} · просрочено на ${nearestReminder.overdueDays} дн."
+                                    nearestReminder.remainingKm == 0 ->
+                                        "${nearestReminder.title} · пора на обслуживание"
+                                    else ->
+                                        "${nearestReminder.title} через ${formatMileage(nearestReminder.remainingKm)} км"
+                                },
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = bannerAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                tint = bannerAccent,
-                                modifier = Modifier.size(14.dp)
+                            Text(
+                                text = ValidationUtils.formatMaintenanceDueSubtitle(
+                                    targetMileage = nearestReminder.targetMileage,
+                                    targetDate = nearestReminder.targetDate,
+                                    formattedMileage = formatMileage(nearestReminder.targetMileage)
+                                ),
+                                fontSize = 12.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             } else {
-                // Honest empty state when user hasn't configured any TO reminders yet
+                // Honest empty state when user hasn't configured any TO reminders yet (compact)
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { showToSetupSheet = true },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SurfaceWhite)
                 ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Row(verticalAlignment = Alignment.Top) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFE9F0F8)),
-                                contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFE9F0F8)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Build,
+                                contentDescription = null,
+                                tint = NavyCard,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Build,
-                                    contentDescription = null,
-                                    tint = NavyCard,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "НАПОМИНАНИЯ О ТО",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextSecondary,
+                                    letterSpacing = 0.8.sp
+                                )
+                                Text(
+                                    text = "Все →",
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.Medium,
                                     color = TextSecondary,
-                                    letterSpacing = 1.sp
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Ещё не настроены",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Укажите, когда в последний раз меняли масло или расходники — приложение честно рассчитает следующее ТО.",
-                                    fontSize = 13.sp,
-                                    color = TextSecondary,
-                                    lineHeight = 18.sp
+                                    modifier = Modifier.clickable { onAllRemindersClick() }
                                 )
                             }
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Настроить по шаблонам →",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = OrangeAccent
+                                text = "Ещё не настроены",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
                             )
                             Text(
-                                text = "Все напоминания",
+                                text = "Настроить по шаблонам →",
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = TextSecondary,
-                                modifier = Modifier.clickable { onAllRemindersClick() }
+                                fontWeight = FontWeight.SemiBold,
+                                color = OrangeAccent
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // + Новая запись
             PrimaryButton(

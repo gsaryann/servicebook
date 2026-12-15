@@ -132,13 +132,14 @@ fun WeatherAtmosphereBackdrop(
 }
 
 private fun DrawScope.drawSun(pulse: Float, alphaScale: Float = 1f) {
-    val center = Offset(size.width * 0.84f, size.height * 0.24f)
-    val glowRadius = size.width * (0.34f + pulse * 0.04f)
+    // Positioned in the lower-right open area so it never sits behind the top-right chip/button
+    val center = Offset(size.width * 0.86f, size.height * 0.58f)
+    val glowRadius = size.width * (0.28f + pulse * 0.03f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFFFDE68A).copy(alpha = 0.45f * alphaScale),
-                Color(0xFFFBBF24).copy(alpha = 0.16f * alphaScale),
+                Color(0xFFFDE68A).copy(alpha = 0.36f * alphaScale),
+                Color(0xFFFBBF24).copy(alpha = 0.14f * alphaScale),
                 Color.Transparent
             ),
             center = center,
@@ -148,7 +149,7 @@ private fun DrawScope.drawSun(pulse: Float, alphaScale: Float = 1f) {
         center = center
     )
     drawCircle(
-        color = Color(0xFFFEF08A).copy(alpha = 0.85f * alphaScale),
+        color = Color(0xFFFEF08A).copy(alpha = 0.72f * alphaScale),
         radius = 16f + pulse * 1.5f,
         center = center
     )
@@ -160,8 +161,8 @@ private fun DrawScope.drawMoonAndStars(
     cutoutColor: Color,
     alphaScale: Float = 1f
 ) {
-    val moonCenter = Offset(size.width * 0.84f, size.height * 0.26f)
-    val glowRadius = size.width * 0.26f
+    val moonCenter = Offset(size.width * 0.86f, size.height * 0.58f)
+    val glowRadius = size.width * 0.24f
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
