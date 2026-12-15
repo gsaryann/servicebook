@@ -1,0 +1,64 @@
+package com.servicebook.data
+
+import com.servicebook.ui.screens.composeRecordSelection
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class ComplexServiceRecordTest {
+
+    private lateinit var fakePrefs: FakeSharedPreferences
+
+    @Before
+    fun setUp() {
+        fakePrefs = FakeSharedPreferences()
+        ServiceBookRepository.initForTesting(fakePrefs)
+        ServiceBookRepository.completeRegistrationAndLogin("Гагик", "Тест", "01.01.2000", "+7 (999) 555-66-77")
+        ServiceBookRepository.saveCar("Lada", "Vesta", 2020, "1.6", 90000)
+    }
+
+    @Test
+    fun singleSelectionKeepsOriginalCategoryAndTitle() {
+        val (cat, title) = composeRecordSelection(setOf(0), "")
+        assertEquals("Масло", cat)
+        assertEquals("Замена масла", title)
+    }
+
+    @Test
+    fun multiSelectionBuildsComplexToTitleAndShiftsAllMatchingReminders() {
+        ServiceBookRepository.addReminder("Замена масла", intervalKm = 10000, intervalMonths = 12)
+        ServiceBookRepository.addReminder("Фильтры салона и воздуха", intervalKm = 15000, intervalMonths = 12)
+        ServiceBookRepository.addReminder("Замена антифриза", intervalKm = 30000, intervalMonths = 24)
+        ServiceBookRepository.addReminder("Тормозные колодки", intervalKm = 30000, intervalMonths = 24)
+
+        // Advance mileage past oil & filters
+        ServiceBookRepository.updateMileage(102000)
+        val (cat, title) = composeRecordSelection(setOf(0, 1, 3), "")
+        assertEquals("ТО", cat)
+        assertTrue(title.startsWith("Комплексное ТО:"))
+
+        ServiceBookRepository.addRecord(
+            title = title,
+            category = cat,
+            date = "15.12.2026",
+            mileage = 102000,
+            price = 11500,
+            note = "Комплексное обслуживание"
+        )
+
+        val reminders = ServiceBookRepository.reminders.value
+        val oil = reminders.first { it.title.contains("масл", ignoreCase = true) }
+        val filters = reminders.first { it.title.contains("фильтр", ignoreCase = true) }
+        val antifreeze = reminders.first { it.title.contains("антифриз", ignoreCase = true) }
+        val brakes = reminders.first { it.title.contains("колод", ignoreCase = true) }
+
+        assertEquals(112000, oil.targetMileage)
+        assertEquals(117000, filters.targetMileage)
+        assertEquals(132000, antifreeze.targetMileage)
+        // Brakes was NOT selected -> must stay untouched at 90000 + 30000 = 120000
+        assertEquals(120000, brakes.targetMileage)
+        assertFalse(oil.isOverdue)
+    }
+}

@@ -31,7 +31,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Card
@@ -92,11 +94,40 @@ data class WorkTemplate(
 )
 
 val defaultTemplates = listOf(
-    WorkTemplate("Замена масла", "Моторное масло и фильтр", "Масло", Icons.Default.FormatColorFill, "receipt_oil"),
+    WorkTemplate("Замена масла", "Моторное масло и масляный фильтр", "Масло", Icons.Default.FormatColorFill, "receipt_oil"),
+    WorkTemplate("Фильтры", "Воздушный, салонный или топливный", "Фильтры", Icons.Default.FilterAlt, "receipt_oil"),
     WorkTemplate("Тормозные колодки", "Передние или задние", "Тормоза", Icons.Default.Speed, "receipt_brakes"),
+    WorkTemplate("Жидкости и антифриз", "Антифриз, тормозная жидкость, ГУР", "Жидкости", Icons.Default.Opacity, "receipt_oil"),
     WorkTemplate("Шины и колёса", "Шиномонтаж, сезонная замена", "Шины", Icons.Default.DirectionsCar, "receipt_tires"),
     WorkTemplate("Другая работа", "Своя запись обслуживания", "Другое", Icons.Default.Add, "receipt_oil")
 )
+
+internal fun composeRecordSelection(
+    selectedIndices: Set<Int>,
+    customTitle: String
+): Pair<String, String> {
+    val customIndex = defaultTemplates.lastIndex
+    val sorted = selectedIndices.filter { it in defaultTemplates.indices }.sorted()
+    if (sorted.isEmpty()) {
+        return defaultTemplates.first().category to defaultTemplates.first().title
+    }
+    if (sorted.size == 1) {
+        val idx = sorted.first()
+        val chosen = defaultTemplates[idx]
+        val finalTitle = if (idx == customIndex && customTitle.isNotBlank()) customTitle.trim() else chosen.title
+        return chosen.category to finalTitle
+    }
+    val names = sorted.mapNotNull { idx ->
+        if (idx == customIndex) customTitle.trim().takeIf { it.isNotEmpty() }
+        else defaultTemplates[idx].title
+    }
+    val combinedTitle = if (names.size <= 1) {
+        names.firstOrNull() ?: defaultTemplates.first().title
+    } else {
+        "Комплексное ТО: ${names.joinToString(", ")}"
+    }
+    return "ТО" to combinedTitle
+}
 
 @Composable
 fun StepProgressBar(step: Int) {
@@ -132,7 +163,8 @@ fun AddRecordStep1Screen(
     onCancel: () -> Unit
 ) {
     val car by ServiceBookRepository.car.collectAsState()
-    var selectedIndex by remember { mutableIntStateOf(0) }
+    val customIndex = defaultTemplates.lastIndex
+    var selectedIndices by remember { mutableStateOf(setOf(0)) }
     var customTitle by remember { mutableStateOf("") }
     var touchedCustomTitle by remember { mutableStateOf(false) }
 
@@ -170,25 +202,31 @@ fun AddRecordStep1Screen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "${car.brand} ${car.model} · выберите шаблон или введите своё",
+                text = "${car.brand} ${car.model} · можно выбрать сразу несколько работ",
                 fontSize = 14.sp,
                 color = TextSecondary
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             defaultTemplates.forEachIndexed { index, template ->
-                val isSelected = selectedIndex == index
+                val isSelected = index in selectedIndices
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp)
+                        .padding(bottom = 10.dp)
                         .border(
                             width = if (isSelected) 2.dp else 1.dp,
                             color = if (isSelected) OrangeAccent else Color.Transparent,
                             shape = RoundedCornerShape(18.dp)
                         )
-                        .clickable { selectedIndex = index },
+                        .clickable {
+                            selectedIndices = if (isSelected) {
+                                selectedIndices - index
+                            } else {
+                                selectedIndices + index
+                            }
+                        },
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = if (isSelected) OrangeLight else SurfaceWhite
@@ -197,12 +235,12 @@ fun AddRecordStep1Screen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
                                 .background(if (isSelected) SurfaceWhite else Color(0xFFF3F5F8)),
                             contentAlignment = Alignment.Center
@@ -211,37 +249,50 @@ fun AddRecordStep1Screen(
                                 imageVector = template.icon,
                                 contentDescription = null,
                                 tint = if (isSelected) OrangeAccent else TextSecondary,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = template.title,
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isSelected) OrangeAccent else TextPrimary
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = template.subtitle,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 color = TextSecondary
                             )
                         }
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = OrangeAccent,
-                                modifier = Modifier.size(20.dp)
-                            )
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) OrangeAccent else Color.Transparent)
+                                .border(
+                                    width = 1.5.dp,
+                                    color = if (isSelected) OrangeAccent else Color(0xFFCBD5E1),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = SurfaceWhite,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            if (selectedIndex == 3) {
+            if (customIndex in selectedIndices) {
                 Spacer(modifier = Modifier.height(8.dp))
                 CustomInputField(
                     label = "Название работы *",
@@ -259,9 +310,9 @@ fun AddRecordStep1Screen(
                 val quickTags = listOf(
                     "Свечи зажигания",
                     "Аккумулятор",
-                    "Антифриз",
+                    "Ремень ГРМ",
                     "Диагностика",
-                    "Фильтр салона"
+                    "Развал-схождение"
                 )
                 Row(
                     modifier = Modifier
@@ -293,17 +344,19 @@ fun AddRecordStep1Screen(
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(12.dp))
         }
 
         Box(modifier = Modifier.padding(horizontal = 24.dp)) {
-            val canProceed = selectedIndex != 3 || customTitle.trim().isNotEmpty()
+            val isCustomValid = customIndex !in selectedIndices || ValidationUtils.isMeaningfulText(customTitle)
+            val canProceed = selectedIndices.isNotEmpty() && isCustomValid
+            val nextLabel = if (selectedIndices.size > 1) "Далее · выбрано ${selectedIndices.size}" else "Далее"
             PrimaryButton(
-                text = "Далее",
+                text = nextLabel,
                 enabled = canProceed,
                 onClick = {
-                    val chosen = defaultTemplates[selectedIndex]
-                    val finalTitle = if (selectedIndex == 3 && customTitle.isNotBlank()) customTitle.trim() else chosen.title
-                    onNext(chosen.category, finalTitle)
+                    val (finalCategory, finalTitle) = composeRecordSelection(selectedIndices, customTitle)
+                    onNext(finalCategory, finalTitle)
                 }
             )
         }
@@ -332,6 +385,21 @@ internal fun placeholdersForCategory(category: String): CategoryPlaceholders {
             titlePlaceholder = "Например: Сезонный шиномонтаж",
             pricePlaceholder = "Например: 2800",
             notePlaceholder = "Например: R16, балансировка 4 колёс, давление 2.2 атм"
+        )
+        "фильтры" -> CategoryPlaceholders(
+            titlePlaceholder = "Например: Замена воздушного и салонного фильтра",
+            pricePlaceholder = "Например: 1800",
+            notePlaceholder = "Например: угольный салонный + воздушный Mann"
+        )
+        "жидкости" -> CategoryPlaceholders(
+            titlePlaceholder = "Например: Замена антифриза G12+",
+            pricePlaceholder = "Например: 3200",
+            notePlaceholder = "Например: полная замена 6 л, промывка системы"
+        )
+        "то" -> CategoryPlaceholders(
+            titlePlaceholder = "Например: Плановое ТО 70 000 км",
+            pricePlaceholder = "Например: 12500",
+            notePlaceholder = "Например: масло 5W-40, фильтры, проверка подвески"
         )
         else -> CategoryPlaceholders(
             titlePlaceholder = "Например: Замена свечей зажигания",

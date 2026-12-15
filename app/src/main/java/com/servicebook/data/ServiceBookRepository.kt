@@ -1083,10 +1083,11 @@ object ServiceBookRepository {
 
         val keywordGroups = listOf(
             listOf("масл"),
+            listOf("фильтр"),
             listOf("тормоз", "колод"),
             listOf("шин", "резин", "колес"),
             listOf("свеч"),
-            listOf("охлажд", "антифриз"),
+            listOf("охлажд", "антифриз", "жидкост"),
             listOf("грм", "ремен"),
             listOf("акб", "аккумулятор")
         )
