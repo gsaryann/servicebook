@@ -123,6 +123,8 @@ fun ServiceBookApp(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
+        context.getSharedPreferences("servicebook_permissions", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("notifications_requested", true).apply()
         requestInitialLocationPermission(
             context = context,
             locationPermissionLauncher = locationPermissionLauncher
@@ -131,12 +133,16 @@ fun ServiceBookApp(
 
     LaunchedEffect(Unit) {
         CareWeatherHolder.ensureInitialized(context)
+        val notificationsAlreadyRequested = context
+            .getSharedPreferences("servicebook_permissions", android.content.Context.MODE_PRIVATE)
+            .getBoolean("notifications_requested", false)
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
+            ) != PackageManager.PERMISSION_GRANTED &&
+            !notificationsAlreadyRequested
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
