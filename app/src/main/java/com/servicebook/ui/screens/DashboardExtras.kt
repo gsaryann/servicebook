@@ -103,7 +103,7 @@ enum class AppSeason(
     SPRING(
         chipLabel = "Чек-лист авто",
         sheetTitle = "Чек-лист по погоде",
-        sheetSubtitle = "Что стоит проверить в мягкую погоду",
+        sheetSubtitle = "Что стоит проверить в тёплую погоду",
         gradientStart = Color(0xFF102540),
         gradientMid = Color(0xFF153A52),
         gradientEnd = Color(0xFF13243F),
